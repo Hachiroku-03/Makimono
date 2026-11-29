@@ -3,7 +3,10 @@ import { View, Text, FlatList, Pressable, TextInput, ScrollView, StyleSheet, use
 import { P, CATEGORIES } from '../theme';
 import { useApp } from '../store';
 import * as db from '../db/repo';
-import { Cover, Chip, Header, IconBtn, Icon, Empty, Sheet, Row, Snack, useAccent, useBg, dayLabel, top } from '../Ui';
+import ServerResults from './ServerResults';
+import MangaDexResults from './MangaDexResults';
+import { select, success, warn } from '../haptics';
+import { Cover, Chip, Header, IconBtn, Icon, Empty, CapyEmpty, Sheet, Row, Snack, useAccent, useBg, dayLabel, top } from '../Ui';
 
 const SORTS = [
   { id: 'recent', label: 'Recently read' },
@@ -11,13 +14,12 @@ const SORTS = [
   { id: 'title', label: 'Title A–Z' },
   { id: 'unread', label: 'Most unread' },
 ];
-
 const QUICK = [
   { id: 'unread', label: 'Unread' },
   { id: 'finished', label: 'Finished' },
 ];
 
-export default function Library({ open }: { open: (id: string) => void }) {
+export default function Library({ open, resume }: { open: (id: string) => void; resume?: (chapterId: string) => void }) {
   const a = useAccent();
   const bg = useBg();
   const { width } = useWindowDimensions();
@@ -28,6 +30,7 @@ export default function Library({ open }: { open: (id: string) => void }) {
   const setS = useApp((s) => s.set);
 
   const [rows, setRows] = useState<db.LibRow[]>([]);
+  const [cont, setCont] = useState<any[]>([]);
   const [history, setHistory] = useState<{ id: string; query: string }[]>([]);
   const [q, setQ] = useState('');
   const [searchMode, setSearchMode] = useState(false);
@@ -36,15 +39,26 @@ export default function Library({ open }: { open: (id: string) => void }) {
   const [sel, setSel] = useState<string[]>([]);
   const [sortOpen, setSortOpen] = useState(false);
   const [catOpen, setCatOpen] = useState(false);
+  const [sb, setSb] = useState({ h: 0, y: 0, on: false });
   const scrollRef = useRef<any>(null);
   const offsetRef = useRef(0);
+  const viewH = useRef(0);
   const contentH = useRef(1);
   const pendingRatio = useRef<number | null>(null);
 
   useEffect(() => {
     db.getLibrary().then(setRows);
+    db.getContinueReading(6).then(setCont);
     db.getSearchHistory().then(setHistory);
   }, [rev]);
+
+  const updSb = () => {
+    const vh = viewH.current, ch = contentH.current;
+    if (ch <= vh + 4) { setSb({ h: 0, y: 0, on: false }); return; }
+    const h = Math.max(28, (vh * vh) / ch);
+    const y = (offsetRef.current / (ch - vh)) * (vh - h);
+    setSb({ h, y, on: true });
+  };
 
   const counts = useMemo(() => {
     const m: Record<string, number> = { All: rows.length };
@@ -72,10 +86,16 @@ export default function Library({ open }: { open: (id: string) => void }) {
   }, [q, rows]);
 
   const grid = settings.libraryView === 'grid';
-  const cols = Math.max(2, Math.min(6, Math.floor((width - 32) / (104 * ((settings.gridScale ?? 100) / 100)))));
+  const cols = Math.max(2, Math.min(6, Math.round((width - 32) / (104 * ((settings.gridScale ?? 100) / 100)))));
   const cw = (width - 32 - (cols - 1) * 10) / cols;
+  const gridRows = useMemo(() => {
+    const out: db.LibRow[][] = [];
+    for (let i = 0; i < list.length; i += cols) out.push(list.slice(i, i + cols));
+    return out;
+  }, [list, cols]);
+
   const selecting = sel.length > 0;
-  const toggle = (id: string) => setSel((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const toggle = (id: string) => { select(); setSel((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); };
   const toggleQuick = (id: string) => setQuick((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const pctOf = (r: db.LibRow) => db.progressPct(r);
   const submit = (query: string) => db.addSearch(query).then(() => db.getSearchHistory().then(setHistory));
@@ -84,16 +104,15 @@ export default function Library({ open }: { open: (id: string) => void }) {
     const ids = [...sel];
     const snap = rows.filter((r) => ids.includes(r.id));
     for (const id of ids) await db.setLibrary(id, false);
-    setSel([]); bump();
+    setSel([]); bump(); warn();
     toast(`${ids.length} removed from library`, async () => {
       for (const r of snap) await db.setLibrary(r.id, true, r.category);
       bump();
     });
   };
-
   const readSel = async () => {
     for (const id of sel) await db.markAllRead(id);
-    toast(`${sel.length} marked as read`); setSel([]); bump();
+    success(); toast(`${sel.length} marked as read`); setSel([]); bump();
   };
 
   const tile = (item: db.LibRow) => {
@@ -148,6 +167,12 @@ export default function Library({ open }: { open: (id: string) => void }) {
         {q.trim() ? (
           <FlatList data={results} keyExtractor={(i) => i.id}
             contentContainerStyle={{ padding: 16, paddingBottom: 110 }}
+            ListFooterComponent={
+              <>
+                <ServerResults q={q} open={open} />
+                <MangaDexResults q={q} open={open} />
+              </>
+            }
             ListEmptyComponent={<Empty icon="search-outline" title={`No matches for "${q}"`} hint="Check the spelling or try a shorter word." />}
             renderItem={({ item }) => listRow(item)} />
         ) : (
@@ -162,7 +187,8 @@ export default function Library({ open }: { open: (id: string) => void }) {
                   </Pressable>
                 </View>
               ) : (
-                <Empty icon="search-outline" title="Search your library" hint="Titles and authors on your shelf." />
+            <CapyEmpty icon="library-outline" title={q ? `No matches for "${q}"` : 'Nothing here yet'}
+              hint={q ? 'Check the spelling or try a shorter word.' : 'Add titles from Browse to build your shelf.'} />
               )
             }
             renderItem={({ item }) => (
@@ -177,6 +203,8 @@ export default function Library({ open }: { open: (id: string) => void }) {
       </View>
     );
   }
+
+  const contW = Math.min(150, (width - 32 - 30) / 3);
 
   return (
     <View style={{ flex: 1, backgroundColor: bg }}>
@@ -218,30 +246,62 @@ export default function Library({ open }: { open: (id: string) => void }) {
         </View>
       )}
 
-      <ScrollView
-        ref={scrollRef}
-        scrollEventThrottle={32}
-        onScroll={(e) => (offsetRef.current = e.nativeEvent.contentOffset.y)}
-        onContentSizeChange={(_w, h) => {
-          contentH.current = h;
-          if (pendingRatio.current != null) {
-            const r = pendingRatio.current;
-            pendingRatio.current = null;
-            scrollRef.current?.scrollTo({ y: r * h, animated: false });
-          }
-        }}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120 }}>
-        {list.length === 0 ? (
-          <Empty icon="library-outline" title={q ? `No matches for "${q}"` : 'Nothing here yet'}
-            hint={q ? 'Check the spelling or try a shorter word.' : 'Add titles from Browse to build your shelf.'} />
-        ) : grid ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 18 }}>
-            {list.map(tile)}
+      <View style={{ flex: 1 }}
+        onLayout={(e) => { viewH.current = e.nativeEvent.layout.height; updSb(); }}>
+        <ScrollView
+          ref={scrollRef}
+          scrollEventThrottle={16}
+          onScroll={(e) => { offsetRef.current = e.nativeEvent.contentOffset.y; updSb(); }}
+          onContentSizeChange={(_w, h) => {
+            contentH.current = h;
+            updSb();
+            if (pendingRatio.current != null) {
+              const r = pendingRatio.current;
+              pendingRatio.current = null;
+              scrollRef.current?.scrollTo({ y: r * h, animated: false });
+            }
+          }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120 }}>
+
+          {!selecting && cont.length > 0 && (
+            <View style={{ marginBottom: 18 }}>
+              <Text style={s.section}>Continue reading</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingTop: 10 }}>
+                {cont.map((c) => {
+                  const pct = Math.round(((c.page_index + 1) / Math.max(1, c.page_count)) * 100);
+                  return (
+                    <Pressable key={c.chapter_id} onPress={() => (resume ? resume(c.chapter_id) : open(c.id))} style={{ width: contW }}>
+                      <Cover uri={c.cover_url} w={contW} h={contW * 1.42} radius={12} pct={pct} label={c.title} />
+                      <Text style={s.title} numberOfLines={1}>{c.title}</Text>
+                      <Text style={s.meta} numberOfLines={1}>Ch. {c.number} · {pct}%</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+
+          {list.length === 0 ? (
+            <Empty icon="library-outline" title={q ? `No matches for "${q}"` : 'Nothing here yet'}
+              hint={q ? 'Check the spelling or try a shorter word.' : 'Add titles from Browse to build your shelf.'} />
+          ) : grid ? (
+            <View>
+              {gridRows.map((row, ri) => (
+                <View key={ri} style={{ flexDirection: 'row', gap: 10, marginBottom: 18 }}>
+                  {row.map(tile)}
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View>{list.map(listRow)}</View>
+          )}
+        </ScrollView>
+        {sb.on && (
+          <View pointerEvents="none" style={{ position: 'absolute', right: 2, top: 0, bottom: 0, width: 3 }}>
+            <View style={{ position: 'absolute', top: sb.y, width: 3, height: sb.h, borderRadius: 2, backgroundColor: P.faint }} />
           </View>
-        ) : (
-          <View>{list.map(listRow)}</View>
         )}
-      </ScrollView>
+      </View>
 
       <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title="Sort library">
         {SORTS.map((o) => (

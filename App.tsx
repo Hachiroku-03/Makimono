@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, BackHandler } from 'react-native';
+import { View, Text, Pressable, StyleSheet, BackHandler, Animated } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as NavigationBar from 'expo-navigation-bar';
 import { P } from './src/theme';
 import { useApp } from './src/store';
-import { seedIfEmpty } from './src/db/repo';
+import * as db from './src/db/repo';
 import { Icon, Screen, Loading, Capybara, useAccent, useBg } from './src/Ui';
 import Library from './src/screens/Library';
 import { Updates, History } from './src/screens/Activity';
@@ -14,16 +15,29 @@ import More from './src/screens/More';
 import Details from './src/screens/Details';
 import ReaderScreen from './src/reader/ReaderScreen';
 import Appearance from './src/screens/Appearance';
+import SyncScreen from './src/screens/Sync';
+import Catalog from './src/screens/Catalog';
+import MangaDexSearch from './src/screens/MangaDexSearch';
+import Stats from './src/screens/Stats';
+import Suggestions from './src/screens/Suggestions';
+import { startNotifyWatcher } from './src/notify/service';
+import { setProxyOrigin } from './src/sources/proxy';
 import { DownloadsScreen, BookmarksScreen, SourcesScreen } from './src/screens/Pages';
 
 type Tab = 'library' | 'updates' | 'browse' | 'history' | 'more';
-type Route = 
-  | { k: 'details'; id: string } 
-  | { k: 'reader'; id: string } 
+
+type Route =
+  | { k: 'details'; id: string }
+  | { k: 'reader'; id: string }
   | { k: 'appearance' }
   | { k: 'downloads' }
   | { k: 'bookmarks' }
-  | { k: 'sources' };
+  | { k: 'sources' }
+  | { k: 'sync' }
+  | { k: 'catalog' }
+  | { k: 'mangadex' }
+  | { k: 'stats' }
+  | { k: 'suggestions' };
 
 const TABS: { id: Tab; icon: string; label: string }[] = [
   { id: 'library', icon: 'library', label: 'Library' },
@@ -38,23 +52,54 @@ function Root() {
   const bg = useBg();
   const ready = useApp((s) => s.ready);
   const boot = useApp((s) => s.boot);
+  const bump = useApp((s) => s.bump);
   const navLabels = useApp((s) => s.settings.navLabels);
+  const hideNav = useApp((s) => s.hideNav);
+
   const [tab, setTab] = useState<Tab>('library');
   const [stack, setStack] = useState<Route[]>([]);
   const [err, setErr] = useState<string | null>(null);
+
   const lastBack = useRef(0);
   const insets = useSafeAreaInsets();
+  const navAnim = useRef(new Animated.Value(1)).current;
+  const tabAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     (async () => {
-      try { await seedIfEmpty(); await boot(); }
-      catch (e: any) { setErr(e?.message ?? String(e)); }
+      try {
+        await db.pruneMock();
+        await boot();
+
+        const settings = await db.readSettings();
+        setProxyOrigin(settings.sync_url ?? '');
+      } catch (e: any) {
+        setErr(e?.message ?? String(e));
+      }
     })();
   }, [boot]);
 
+  useEffect(() => startNotifyWatcher(bump), [bump]);
+
   useEffect(() => {
-    // SDK 58 removed the typed nav-bar color APIs (edge-to-edge makes them
-    // unnecessary in real builds). Call defensively; no-op where absent.
+    Animated.timing(navAnim, {
+      toValue: hideNav ? 0 : 1,
+      duration: 220,
+      useNativeDriver: true,
+    }).start();
+  }, [hideNav]);
+
+  useEffect(() => {
+    tabAnim.setValue(0);
+    Animated.spring(tabAnim, {
+      toValue: 1,
+      useNativeDriver: true,
+      friction: 8,
+      tension: 65,
+    }).start();
+  }, [tab]);
+
+  useEffect(() => {
     const NB = NavigationBar as any;
     NB.setBackgroundColorAsync?.('#000000');
     NB.setButtonStyleAsync?.('light');
@@ -67,8 +112,14 @@ function Root() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (stack.length) { pop(); return true; }
-      if (tab !== 'library') { setTab('library'); return true; }
+      if (stack.length) {
+        pop();
+        return true;
+      }
+      if (tab !== 'library') {
+        setTab('library');
+        return true;
+      }
       if (useApp.getState().settings.exitConfirm) {
         const now = Date.now();
         if (now - lastBack.current < 2000) return false;
@@ -91,6 +142,7 @@ function Root() {
       </Screen>
     );
   }
+
   if (!ready) return <Loading />;
 
   const topRoute = stack[stack.length - 1];
@@ -103,7 +155,9 @@ function Root() {
           key={topRoute.id}
           chapterId={topRoute.id}
           back={pop}
-          jump={(id: string) => setStack((st) => [...st.slice(0, -1), { k: 'reader', id }])}
+          jump={(id: string) =>
+            setStack((st) => [...st.slice(0, -1), { k: 'reader', id }])
+          }
         />
       </>
     );
@@ -149,7 +203,58 @@ function Root() {
     return (
       <>
         <StatusBar style="light" />
-        <Details id={topRoute.id} back={pop} read={openReader} openManga={openDetails} />
+        <Details
+          key={topRoute.id}
+          id={topRoute.id}
+          back={pop}
+          read={openReader}
+          openManga={openDetails}
+        />
+      </>
+    );
+  }
+
+  if (topRoute?.k === 'sync') {
+    return (
+      <>
+        <StatusBar style="light" />
+        <SyncScreen back={pop} />
+      </>
+    );
+  }
+
+  if (topRoute?.k === 'catalog') {
+    return (
+      <>
+        <StatusBar style="light" />
+        <Catalog back={pop} open={openDetails} />
+      </>
+    );
+  }
+
+  if (topRoute?.k === 'mangadex') {
+    return (
+      <>
+        <StatusBar style="light" />
+        <MangaDexSearch back={pop} open={openDetails} />
+      </>
+    );
+  }
+
+  if (topRoute?.k === 'stats') {
+    return (
+      <>
+        <StatusBar style="light" />
+        <Stats back={pop} />
+      </>
+    );
+  }
+
+  if (topRoute?.k === 'suggestions') {
+    return (
+      <>
+        <StatusBar style="light" />
+        <Suggestions back={pop} open={openDetails} />
       </>
     );
   }
@@ -159,47 +264,123 @@ function Root() {
   return (
     <Screen>
       <StatusBar style="light" />
-      <View style={{ flex: 1 }}>
-        {tab === 'library' && <Library open={openDetails} />}
-        {tab === 'updates' && <Updates open={openDetails} />}
-        {tab === 'browse' && <Browse open={openDetails} openPage={(p: string) => push({ k: p } as Route)} />}
-        {tab === 'history' && <History open={openDetails} resume={openReader} />}
-        {tab === 'more' && <More openAppearance={() => push({ k: 'appearance' })} />}
-      </View>
 
-      <View style={[s.nav, { backgroundColor: navBg, paddingBottom: 12 + insets.bottom }]}>
+      <Animated.View
+        style={{
+          flex: 1,
+          opacity: tabAnim,
+          transform: [
+            {
+              translateY: tabAnim.interpolate({
+                inputRange: [0, 1],
+                outputRange: [14, 0],
+              }),
+            },
+          ],
+        }}
+      >
+        {tab === 'library' && <Library open={openDetails} resume={openReader} />}
+        {tab === 'updates' && <Updates open={openDetails} />}
+        {tab === 'browse' && (
+          <Browse
+            open={openDetails}
+            openPage={(p: string) => push({ k: p } as Route)}
+          />
+        )}
+        {tab === 'history' && <History open={openDetails} resume={openReader} />}
+        {tab === 'more' && (
+          <More
+            openAppearance={() => push({ k: 'appearance' })}
+            openSync={() => push({ k: 'sync' })}
+            openStats={() => push({ k: 'stats' })}
+            openSources={() => push({ k: 'sources' })}
+            openMangaDex={() => push({ k: 'mangadex' })}
+          />
+        )}
+      </Animated.View>
+
+      <Animated.View
+        pointerEvents={hideNav ? 'none' : 'auto'}
+        style={[
+          s.nav,
+          {
+            backgroundColor: navBg,
+            paddingBottom: 12 + insets.bottom,
+            opacity: navAnim,
+          },
+        ]}
+      >
         {TABS.map((t) => {
           const on = tab === t.id;
           return (
             <Pressable key={t.id} onPress={() => setTab(t.id)} style={s.tab}>
               <View style={[s.tabIcon, on && { backgroundColor: a + '1f' }]}>
-                <Icon name={on ? t.icon : `${t.icon}-outline`} size={19} color={on ? a : P.faint} />
+                <Icon
+                  name={on ? t.icon : `${t.icon}-outline`}
+                  size={19}
+                  color={on ? a : P.faint}
+                />
               </View>
-              {navLabels && <Text style={[s.tabT, { color: on ? a : P.faint }]}>{t.label}</Text>}
+              {navLabels && (
+                <Text style={[s.tabT, { color: on ? a : P.faint }]}>
+                  {t.label}
+                </Text>
+              )}
             </Pressable>
           );
         })}
-      </View>
+      </Animated.View>
     </Screen>
   );
 }
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <Root />
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <Root />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
 const s = StyleSheet.create({
   nav: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row',
-    borderTopWidth: 1, borderColor: P.hair, paddingTop: 8,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderColor: P.hair,
+    paddingTop: 8,
   },
-  tab: { flex: 1, alignItems: 'center', gap: 4 },
-  tabIcon: { width: 46, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  tabT: { fontSize: 10.5, fontWeight: '700' },
-  err: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 30 },
-  errT: { color: P.magenta, fontSize: 13, textAlign: 'center' },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  tabIcon: {
+    width: 46,
+    height: 28,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabT: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  err: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 14,
+    padding: 30,
+  },
+  errT: {
+    color: P.magenta,
+    fontSize: 13,
+    textAlign: 'center',
+  },
 });

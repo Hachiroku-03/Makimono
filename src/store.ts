@@ -22,16 +22,17 @@ const DEFAULTS: Settings = {
 type Snack = { id: number; msg: string; undo?: () => void } | null;
 
 type AppStore = {
-  ready: boolean; rev: number; settings: Settings; snack: Snack;
+  ready: boolean; rev: number; settings: Settings; snack: Snack; hideNav: boolean;
   boot: () => Promise<void>;
   bump: () => void;
   set: <K extends keyof Settings>(k: K, v: Settings[K]) => void;
+  setHideNav: (v: boolean) => void;
   toast: (msg: string, undo?: () => void) => void;
   dismiss: () => void;
 };
 
 export const useApp = create<AppStore>((set, get) => ({
-  ready: false, rev: 0, settings: DEFAULTS, snack: null,
+  ready: false, rev: 0, settings: DEFAULTS, snack: null, hideNav: false,
   boot: async () => {
     const raw = await readSettings();
     const s: any = { ...DEFAULTS };
@@ -48,6 +49,7 @@ export const useApp = create<AppStore>((set, get) => ({
     set({ settings: { ...get().settings, [k]: v } });
     writeSetting(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v));
   },
+  setHideNav: (v) => { if (get().hideNav !== v) set({ hideNav: v }); },
   toast: (msg, undo) => {
     const id = Date.now();
     set({ snack: { id, msg, undo } });

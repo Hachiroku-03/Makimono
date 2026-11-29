@@ -1,103 +1,86 @@
 import * as Crypto from 'expo-crypto';
 import { getDb } from './index';
+import { proxyUrl } from '../sources/proxy';
 
 const DAY = 86400000;
 const uid = () => Crypto.randomUUID();
-const rng = (s: number) => () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+// const rng = (s: number) => () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+
+// Resolve a stored cover_url through the backend proxy at read time.
+// Null/empty covers are returned untouched so placeholders still show.
+const px = <T extends { cover_url?: string | null }>(r: T): T =>
+  r.cover_url ? { ...r, cover_url: proxyUrl(r.cover_url) } : r;
 
 export const SOURCES = [
-  { id: 'demo', name: 'Makimono Demo Catalog', lang: 'EN', kind: 'catalog', tint: '#b49df9' },
-  { id: 'komga', name: 'Komga · Home Server', lang: 'EN', kind: 'server', tint: '#43c6f5' },
-  { id: 'opds', name: 'OPDS · Archive Feed', lang: 'MULTI', kind: 'server', tint: '#9d6bff' },
-  { id: 'local', name: 'Local Files · CBZ / CBR', lang: 'DEVICE', kind: 'local', tint: '#35d6a4' },
+  { id: 'server', name: 'Your Server · Catalog', lang: 'MULTI', kind: 'server', tint: '#43c6f5' },
+  { id: 'local', name: 'Local Files · CBZ', lang: 'DEVICE', kind: 'local', tint: '#35d6a4' },
 ];
 
-const SEED = [
-  ['Solo Leveling', 'Chugong · DUBU (REDICE)', 'demo', 'Action · Fantasy', 'Ongoing', 'The weakest hunter of all mankind wakes with a system only he can see. Gates, ranks, and a shadow army that answers to one name.', 24],
-  ['Chainsaw Man', 'Tatsuki Fujimoto', 'demo', 'Action · Horror', 'Ongoing', 'Denji merges with his chainsaw devil dog and takes a job hunting devils for people who never intend to let him live a normal life.', 18],
-  ['Vinland Saga', 'Makoto Yukimura', 'demo', 'Historical · Drama', 'Completed', 'A boy raised on revenge follows his father\'s killer across the North Sea, learning what a true warrior owes the world.', 16],
-  ['Frieren: Beyond Journey\'s End', 'Kanehito Yamada · Tsukasa Abe', 'demo', 'Fantasy · Slice of Life', 'Ongoing', 'The hero party already won. An elf who outlives them all walks the same road again, trying to understand a decade she barely noticed.', 20],
-  ['Oshi no Ko', 'Aka Akasaka · Mengo Yokoyari', 'demo', 'Drama · Mystery', 'Completed', 'Idols, lies, and a reincarnation nobody asked for. The entertainment industry smiles with its teeth.', 15],
-  ['Dungeon Meshi', 'Ryoko Kui', 'demo', 'Fantasy · Comedy', 'Completed', 'A party descends into a dungeon with no provisions and one very serious plan: eat the monsters before they eat you.', 14],
-  ['Tower of God', 'SIU', 'komga', 'Fantasy · Adventure', 'Ongoing', 'Bam enters the Tower chasing the only person he has ever known. Every floor demands a betrayal.', 22],
-  ['Omniscient Reader\'s Viewpoint', 'singNsong · Sleepy-C', 'komga', 'Fantasy · Action', 'Ongoing', 'The web novel he read alone for ten years becomes the world. He is the only reader who knows how it ends.', 19],
-  ['The Beginning After the End', 'TurtleMe · Fuyuki23', 'komga', 'Fantasy · Isekai', 'Ongoing', 'A king reborn into a world of magic keeps his memories and none of his mercy.', 17],
-  ['Spy x Family', 'Tatsuya Endo', 'opds', 'Comedy · Action', 'Ongoing', 'A spy, an assassin, and a telepath fake a family. None of them know the other two are lying.', 13],
-  ['Blue Lock', 'Muneyuki Kaneshiro · Yusuke Nomura', 'opds', 'Sports · Thriller', 'Ongoing', 'Three hundred strikers locked in a facility built to manufacture the most selfish forward on earth.', 21],
-  ['Jujutsu Kaisen', 'Gege Akutami', 'local', 'Action · Supernatural', 'Completed', 'A student swallows a cursed finger to save his friends and inherits a curse that never stops talking.', 16],
-] as const;
+const MOCK_SOURCE_IDS = ['demo', 'komga', 'opds'];
 
-const HEIGHTS = [1200, 1700, 2100, 2400, 1500, 2600, 1900];
-const pageUrl = (i: number, c: number, p: number, h: number) =>
-  `https://picsum.photos/seed/mk-${i}-c${c}-p${p}/800/${h}`;
-
-export async function seedIfEmpty() {
+export async function pruneMock() {
   const db = await getDb();
-  const n = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM manga');
-  if ((n?.n ?? 0) > 0) return;
-  const now = Date.now();
-  const rand = rng(7);
+  const ph = MOCK_SOURCE_IDS.map(() => '?').join(',');
+  const sub = `SELECT id FROM manga WHERE source_id IN (${ph})`;
 
   await db.withTransactionAsync(async () => {
-    for (const s of SOURCES) {
-      await db.runAsync('INSERT OR IGNORE INTO source_state (source_id, enabled) VALUES (?,1)', [s.id]);
-    }
-    for (let i = 0; i < SEED.length; i++) {
-      const [title, author, source, genre, status, desc, chCount] = SEED[i];
-      const mid = uid();
-      const srcName = SOURCES.find((s) => s.id === source)!.name;
-      await db.runAsync(
-        `INSERT INTO manga (id,source_id,remote_id,title,cover_url,author,description,status,genre,source_name,updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-        [mid, source, `s${i}`, title, null, author, desc, status, genre, srcName, now - Math.floor(rand() * 6) * DAY]
-      );
-      for (let c = 1; c <= chCount; c++) {
-        const cid = uid();
-        const pub = now - (chCount - c) * 2 * DAY - Math.floor(rand() * DAY);
-        await db.runAsync(
-          `INSERT INTO chapter (id,manga_id,remote_id,title,number,page_count,published_at,updated_at,read,downloaded)
-           VALUES (?,?,?,?,?,?,?,?,?,?)`,
-          [cid, mid, `c${c}`, `Chapter ${c}`, c, 14 + Math.floor(rand() * 12), pub, pub, c <= chCount - 6 ? 1 : 0, rand() > 0.85 ? 1 : 0]
-        );
-      }
-      if (i % 3 !== 2) {
-        const cat = ['Reading', 'Reading', 'Plan to read', 'On hold', 'Completed'][i % 5];
-        await db.runAsync(
-          `INSERT INTO library_entry (manga_id,added_at,updated_at,category) VALUES (?,?,?,?)`,
-          [mid, now - i * DAY, now - i * DAY, cat]
-        );
-        const chs = await db.getAllAsync<{ id: string }>(
-          `SELECT id FROM chapter WHERE manga_id=? ORDER BY number`, [mid]);
-        const target = chs[Math.max(0, chCount - 7)];
-        if (target) {
-          await db.runAsync(
-            `INSERT INTO progress (chapter_id,page_index,offset_px,completed,updated_at) VALUES (?,?,?,0,?)`,
-            [target.id, 3 + Math.floor(rand() * 6), 0, now - i * 3600000 - Math.floor(rand() * DAY)]
-          );
-        }
-      }
+    await db.runAsync(
+      `DELETE FROM page WHERE chapter_id IN (SELECT id FROM chapter WHERE manga_id IN (${sub}))`,
+      MOCK_SOURCE_IDS
+    );
+    await db.runAsync(
+      `DELETE FROM progress WHERE chapter_id IN (SELECT id FROM chapter WHERE manga_id IN (${sub}))`,
+      MOCK_SOURCE_IDS
+    );
+    await db.runAsync(
+      `DELETE FROM bookmark WHERE chapter_id IN (SELECT id FROM chapter WHERE manga_id IN (${sub}))`,
+      MOCK_SOURCE_IDS
+    );
+    await db.runAsync(
+      `DELETE FROM download_task WHERE id IN (SELECT id FROM chapter WHERE manga_id IN (${sub}))`,
+      MOCK_SOURCE_IDS
+    );
+    await db.runAsync(
+      `DELETE FROM chapter WHERE manga_id IN (${sub})`,
+      MOCK_SOURCE_IDS
+    );
+    await db.runAsync(
+      `DELETE FROM library_entry WHERE manga_id IN (${sub})`,
+      MOCK_SOURCE_IDS
+    );
+    await db.runAsync(
+      `DELETE FROM manga WHERE source_id IN (${ph})`,
+      MOCK_SOURCE_IDS
+    );
+  });
+}
+
+export async function clearAllData() {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    const tables = [
+      'page',
+      'progress',
+      'bookmark',
+      'download_task',
+      'chapter',
+      'library_entry',
+      'manga',
+      'search_history',
+    ];
+    for (const t of tables) {
+      await db.runAsync(`DELETE FROM ${t}`);
     }
   });
 }
 
-export async function ensurePages(chapterId: string) {
-  const db = await getDb();
-  const has = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM page WHERE chapter_id=?', [chapterId]);
-  if ((has?.n ?? 0) > 0) return;
-  const row = await db.getFirstAsync<{ manga_id: string; page_count: number; number: number }>(
-    `SELECT manga_id,page_count,number FROM chapter WHERE id=?`, [chapterId]);
-  if (!row) return;
-  const m = await db.getFirstAsync<{ remote_id: string }>('SELECT remote_id FROM manga WHERE id=?', [row.manga_id]);
-  const si = parseInt((m?.remote_id ?? 's0').slice(1), 10);
-  await db.withTransactionAsync(async () => {
-    for (let p = 0; p < row.page_count; p++) {
-      const h = HEIGHTS[(p + row.number) % HEIGHTS.length];
-      await db.runAsync(
-        `INSERT INTO page (id,chapter_id,idx,url,width,height) VALUES (?,?,?,?,?,?)`,
-        [uid(), chapterId, p, pageUrl(si, row.number, p, h), 800, h]
-      );
-    }
-  });
+export async function seedIfEmpty() {
+  // Legacy safe no-op. Mock data is gone.
+  await pruneMock();
+}
+
+export async function ensurePages(_chapterId: string) {
+  // No synthetic pages. Real sources must insert real page rows.
 }
 
 export type LibRow = {
@@ -108,7 +91,7 @@ export type LibraryRow = LibRow;
 
 export async function getLibrary(): Promise<LibRow[]> {
   const db = await getDb();
-  return db.getAllAsync<LibRow>(`
+  const rows = await db.getAllAsync<LibRow>(`
     SELECT m.id,m.title,m.cover_url,m.author,le.category,le.added_at,
       (SELECT COUNT(*) FROM chapter c WHERE c.manga_id=m.id AND c.read=0) AS unread,
       (SELECT COUNT(*) FROM chapter c WHERE c.manga_id=m.id) AS total,
@@ -116,6 +99,7 @@ export async function getLibrary(): Promise<LibRow[]> {
       (SELECT MAX(p.updated_at) FROM progress p JOIN chapter c ON c.id=p.chapter_id WHERE c.manga_id=m.id) AS last_read
     FROM library_entry le JOIN manga m ON m.id=le.manga_id
     WHERE le.deleted_at IS NULL`);
+  return rows.map(px);
 }
 
 export const progressPct = (r: { read_ch: number; total: number }) =>
@@ -124,8 +108,9 @@ export const progressPct = (r: { read_ch: number; total: number }) =>
 export async function getManga(id: string) {
   const db = await getDb();
   const m = await db.getFirstAsync<any>('SELECT * FROM manga WHERE id=?', [id]);
+  if (!m) return m;
   const le = await db.getFirstAsync<any>('SELECT * FROM library_entry WHERE manga_id=? AND deleted_at IS NULL', [id]);
-  return { ...m, inLibrary: !!le, category: le?.category ?? 'Reading' };
+  return { ...px(m), inLibrary: !!le, category: le?.category ?? 'Reading' };
 }
 
 export async function setReaderMode(mangaId: string, mode: string | null) {
@@ -142,18 +127,74 @@ export async function getChapters(mangaId: string, asc: boolean) {
 }
 
 export async function getPages(chapterId: string) {
-  await ensurePages(chapterId);
   const db = await getDb();
+  const src = await db.getFirstAsync<{ source_id: string }>(
+    `SELECT m.source_id
+     FROM chapter c
+     JOIN manga m ON m.id = c.manga_id
+     WHERE c.id = ?`,
+    [chapterId]
+  );
+
+  const settings = await readSettings();
+  const useSaver = settings.lite_mode === '1';
+
+  if (src?.source_id === 'mangadex') {
+    const rows = await db.getAllAsync<{ id: string; local_path: string | null; idx: number }>(
+      'SELECT id, local_path, idx FROM page WHERE chapter_id = ? ORDER BY idx',
+      [chapterId]
+    );
+    const byIdx = new Map(rows.map((r) => [r.idx, r]));
+
+    let live: { url: string; saver?: string }[] = [];
+    try {
+      const { getPageUrls } = await import('../sources/mangadex');
+      live = await getPageUrls(chapterId);
+    } catch {
+      live = [];
+    }
+
+    const n = Math.max(live.length, rows.length);
+    const out: { id: string; uri: string; width: number; height: number }[] = [];
+
+    for (let i = 0; i < n; i++) {
+      const r = byIdx.get(i);
+      const lp = live[i];
+      const raw = useSaver && lp?.saver ? lp.saver : lp?.url;
+      const uri = r?.local_path ?? proxyUrl(raw ?? '');
+      if (uri) {
+        out.push({
+          id: r?.id ?? `md-live-${chapterId}-${i}`,
+          uri,
+          width: 0,
+          height: 0,
+        });
+      }
+    }
+
+    return out;
+  }
+
   const rows = await db.getAllAsync<any>(
-    'SELECT id,url,local_path,width,height FROM page WHERE chapter_id=? ORDER BY idx', [chapterId]);
-  return rows.map((r) => ({ id: r.id, uri: r.local_path ?? r.url, width: r.width, height: r.height }));
+    'SELECT id, url, local_path, width, height FROM page WHERE chapter_id = ? ORDER BY idx',
+    [chapterId]
+  );
+
+  return rows.map((r) => ({
+    id: r.id,
+    uri: proxyUrl(r.local_path ?? r.url),
+    width: r.width,
+    height: r.height,
+  }));
 }
+
 
 export async function getChapter(chapterId: string) {
   const db = await getDb();
-  return db.getFirstAsync<any>(
-    `SELECT c.*, m.title AS manga_title, m.cover_url, m.reader_mode
+  const r = await db.getFirstAsync<any>(
+    `SELECT c.*, m.title AS manga_title, m.cover_url, m.reader_mode, m.source_name, m.source_id
      FROM chapter c JOIN manga m ON m.id=c.manga_id WHERE c.id=?`, [chapterId]);
+  return r ? px(r) : r;
 }
 
 export async function siblingChapters(mangaId: string) {
@@ -180,11 +221,12 @@ export async function saveProgress(chapterId: string, index: number, total: numb
 
 export async function getContinue() {
   const db = await getDb();
-  return db.getFirstAsync<any>(`
+  const r = await db.getFirstAsync<any>(`
     SELECT p.page_index, c.id AS chapter_id, c.title AS chapter_title, c.page_count,
            m.id AS manga_id, m.title AS manga_title, m.cover_url
     FROM progress p JOIN chapter c ON c.id=p.chapter_id JOIN manga m ON m.id=c.manga_id
     WHERE p.completed=0 ORDER BY p.updated_at DESC LIMIT 1`);
+  return r ? px(r) : r;
 }
 
 export async function setLibrary(mangaId: string, on: boolean, category = 'Reading') {
@@ -221,24 +263,33 @@ export async function markAllRead(mangaId: string) {
 export async function setDownloaded(chapterId: string, v: boolean) {
   const db = await getDb();
   await db.runAsync('UPDATE chapter SET downloaded=? WHERE id=?', [v ? 1 : 0, chapterId]);
+  if (v) {
+    await db.runAsync(
+      `INSERT OR REPLACE INTO download_task (id, chapter_id, state, bytes_done, bytes_total, updated_at)
+       VALUES (?,?, 'done', 0, 0, ?)`, [chapterId, chapterId, Date.now()]);
+  } else {
+    await db.runAsync('DELETE FROM download_task WHERE id=?', [chapterId]);
+  }
 }
 
 export async function getUpdates() {
   const db = await getDb();
-  return db.getAllAsync<any>(`
+  const rows = await db.getAllAsync<any>(`
     SELECT c.id AS chapter_id,c.title,c.number,c.published_at,c.read,m.id AS manga_id,m.title AS manga_title,m.cover_url
     FROM chapter c JOIN manga m ON m.id=c.manga_id
     JOIN library_entry le ON le.manga_id=m.id AND le.deleted_at IS NULL
     ORDER BY c.published_at DESC LIMIT 80`);
+  return rows.map(px);
 }
 
 export async function getHistory() {
   const db = await getDb();
-  return db.getAllAsync<any>(`
+  const rows = await db.getAllAsync<any>(`
     SELECT p.updated_at,p.page_index,p.completed,c.id AS chapter_id,c.title,c.number,c.page_count,
            m.id AS manga_id,m.title AS manga_title,m.cover_url
     FROM progress p JOIN chapter c ON c.id=p.chapter_id JOIN manga m ON m.id=c.manga_id
     ORDER BY p.updated_at DESC LIMIT 100`);
+  return rows.map(px);
 }
 
 export async function removeHistory(chapterIds: string[]) {
@@ -301,11 +352,12 @@ export async function getBookmarks(mangaId: string) {
 
 export async function getAllBookmarks() {
   const db = await getDb();
-  return db.getAllAsync<any>(`
+  const rows = await db.getAllAsync<any>(`
     SELECT b.id, b.page_index, b.created_at, c.id AS chapter_id, c.title AS chapter_title,
            m.id AS manga_id, m.title AS manga_title, m.cover_url
     FROM bookmark b JOIN chapter c ON c.id=b.chapter_id JOIN manga m ON m.id=c.manga_id
     ORDER BY b.created_at DESC LIMIT 100`);
+  return rows.map(px);
 }
 
 export async function removeBookmark(id: string) {
@@ -315,10 +367,13 @@ export async function removeBookmark(id: string) {
 
 export async function getDownloaded() {
   const db = await getDb();
-  return db.getAllAsync<any>(`
-    SELECT c.id AS chapter_id, c.title AS chapter_title, m.id AS manga_id, m.title AS manga_title, m.cover_url
+  const rows = await db.getAllAsync<any>(`
+    SELECT c.id AS chapter_id, c.title AS chapter_title, m.id AS manga_id, m.title AS manga_title, m.cover_url,
+           COALESCE(dt.updated_at, c.updated_at) AS downloaded_at
     FROM chapter c JOIN manga m ON m.id=c.manga_id
-    WHERE c.downloaded=1 ORDER BY c.updated_at DESC LIMIT 100`);
+    LEFT JOIN download_task dt ON dt.id=c.id
+    WHERE c.downloaded=1 ORDER BY downloaded_at DESC LIMIT 200`);
+  return rows.map(px);
 }
 
 export async function getRelated(mangaId: string) {
@@ -326,7 +381,8 @@ export async function getRelated(mangaId: string) {
   const m = await db.getFirstAsync<{ genre: string }>('SELECT genre FROM manga WHERE id=?', [mangaId]);
   const first = String(m?.genre ?? '').split('·')[0]?.trim();
   if (!first) return [];
-  return db.getAllAsync<any>('SELECT id,title,cover_url,status FROM manga WHERE id!=? AND genre LIKE ? LIMIT 8', [mangaId, `%${first}%`]);
+  const rows = await db.getAllAsync<any>('SELECT id,title,cover_url,status FROM manga WHERE id!=? AND genre LIKE ? LIMIT 8', [mangaId, `%${first}%`]);
+  return rows.map(px);
 }
 
 export async function browse(sourceId: string, q: string, tab: 'popular' | 'latest') {
@@ -335,7 +391,7 @@ export async function browse(sourceId: string, q: string, tab: 'popular' | 'late
   const f = q.trim()
     ? rows.filter((r) => (r.title + ' ' + r.author + ' ' + (r.genre ?? '')).toLowerCase().includes(q.toLowerCase()))
     : rows;
-  return f.sort((a, b) => tab === 'latest' ? b.updated_at - a.updated_at : a.title.localeCompare(b.title));
+  return f.sort((a, b) => tab === 'latest' ? b.updated_at - a.updated_at : a.title.localeCompare(b.title)).map(px);
 }
 
 export async function sourceCounts() {
@@ -367,7 +423,8 @@ export async function setSourceEnabled(sourceId: string, enabled: boolean) {
 
 export async function searchAll(q: string) {
   const db = await getDb();
-  return db.getAllAsync<any>('SELECT * FROM manga WHERE title LIKE ? OR author LIKE ? LIMIT 40', [`%${q}%`, `%${q}%`]);
+  const rows = await db.getAllAsync<any>('SELECT * FROM manga WHERE title LIKE ? OR author LIKE ? LIMIT 40', [`%${q}%`, `%${q}%`]);
+  return rows.map(px);
 }
 
 export async function readSettings() {
@@ -393,4 +450,157 @@ export async function stats() {
     read: await q('SELECT COUNT(*) AS n FROM chapter WHERE read=1'),
     bookmarks: await q('SELECT COUNT(*) AS n FROM bookmark'),
   };
+}
+
+export async function mergeLibraryRow(r: { id: string; category: string; added_at: number; updated_at: number }) {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT INTO library_entry (manga_id, added_at, updated_at, category, deleted_at) VALUES (?,?,?,?,NULL)
+     ON CONFLICT(manga_id) DO UPDATE SET category=excluded.category, added_at=excluded.added_at,
+     updated_at=excluded.updated_at, deleted_at=NULL`,
+    [r.id, r.added_at, r.updated_at, r.category]);
+}
+
+export async function mergeBookmark(r: { id: string; chapter_id: string; page_index: number; created_at: number }) {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT OR IGNORE INTO bookmark (id, chapter_id, page_index, note, created_at) VALUES (?,?,?,'',?)`,
+    [r.id, r.chapter_id, r.page_index, r.created_at]);
+}
+
+export async function importServerManga(p: { manga: any; chapters: any[] }) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `INSERT OR IGNORE INTO manga (id, source_id, remote_id, title, cover_url, author, description, status, genre, source_name, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [p.manga.id, 'server', p.manga.id, p.manga.title, p.manga.cover_url, p.manga.author,
+       p.manga.description, p.manga.status, p.manga.genre, 'Makimono Server', Date.now()]);
+    for (const c of p.chapters) {
+      await db.runAsync(
+        `INSERT OR IGNORE INTO chapter (id, manga_id, remote_id, title, number, page_count, published_at, updated_at, read, downloaded)
+         VALUES (?,?,?,?,?,?,?,?,0,0)`,
+        [c.id, p.manga.id, c.id, c.title, c.number, c.page_count, c.published_at, c.published_at]);
+      for (const pg of c.pages ?? []) {
+        await db.runAsync(
+          `INSERT OR IGNORE INTO page (id, chapter_id, idx, url, width, height) VALUES (?,?,?,?,?,?)`,
+          [pg.id, c.id, pg.idx, pg.url, pg.width, pg.height]);
+      }
+    }
+  });
+}
+
+export async function getLibraryTombstones() {
+  const db = await getDb();
+  return db.getAllAsync<{ id: string; updated_at: number }>(
+    'SELECT manga_id AS id, updated_at FROM library_entry WHERE deleted_at IS NOT NULL');
+}
+
+export async function importMangaDexManga(manga: any) {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    // store the RAW canonical cover url; proxyUrl() wraps it at read time so changing
+    // your backend IP never invalidates saved data
+    await db.runAsync(
+      `INSERT OR REPLACE INTO manga (id, source_id, remote_id, title, cover_url, author, description, status, genre, source_name, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [manga.id, 'mangadex', manga.id, manga.title, manga.cover_url, manga.author,
+       manga.description, manga.status, manga.genre, 'MangaDex', Date.now()]);
+
+    const chapters = await (await import('../sources/mangadex')).getChapters(manga.id);
+    for (const c of chapters) {
+      await db.runAsync(
+        `INSERT OR IGNORE INTO chapter (id, manga_id, remote_id, title, number, page_count, published_at, updated_at, read, downloaded)
+         VALUES (?,?,?,?,?,?,?,?,0,0)`,
+        [c.id, manga.id, c.id, c.title, c.number, c.page_count, c.published_at, c.published_at]);
+    }
+  });
+}
+
+export async function upsertPage(chapterId: string, idx: number, rawUrl: string): Promise<string> {
+  const db = await getDb();
+  const existing = await db.getFirstAsync<{ id: string }>(
+    'SELECT id FROM page WHERE chapter_id=? AND idx=?', [chapterId, idx]);
+  if (existing) return existing.id;
+  const id = `md-pg-${chapterId}-${idx}`;
+  await db.runAsync(
+    'INSERT OR IGNORE INTO page (id, chapter_id, idx, url, width, height) VALUES (?,?,?,?,?,?)',
+    [id, chapterId, idx, rawUrl, 0, 0]);
+  return id;
+}
+
+export async function importMangaDexPages(chapterId: string, urls: { url: string; width: number; height: number }[]) {
+  const conn = await getDb();
+  await conn.withTransactionAsync(async () => {
+    for (let i = 0; i < urls.length; i++) {
+      await conn.runAsync(
+        'INSERT OR IGNORE INTO page (id, chapter_id, idx, url, width, height) VALUES (?,?,?,?,?,?)',
+        [`md-pg-${chapterId}-${i}`, chapterId, i, urls[i].url, urls[i].width, urls[i].height]);
+    }
+  });
+}
+
+export async function getNotifyTargets() {
+  const db = await getDb();
+  return db.getAllAsync<{ id: string; title: string; remote_id: string; source_name: string }>(
+    `SELECT m.id, m.title, m.remote_id, m.source_name
+     FROM manga m JOIN library_entry le ON le.manga_id = m.id
+     WHERE le.deleted_at IS NULL AND m.source_name = 'MangaDex'`);
+}
+
+export async function bumpRev() {
+  const { useApp } = await import('../store');
+  useApp.getState().bump();
+}
+
+export async function getContinueReading(limit = 6) {
+  const db = await getDb();
+  const rows = await db.getAllAsync<any>(`
+    SELECT m.id, m.title, m.cover_url, m.genre,
+           c.id AS chapter_id, c.title AS chapter_title, c.number,
+           p.page_index, p.completed, c.page_count,
+           (SELECT COUNT(*) FROM chapter x WHERE x.manga_id = m.id AND x.read = 0) AS unread
+    FROM progress p
+    JOIN chapter c ON c.id = p.chapter_id
+    JOIN manga m ON m.id = c.manga_id
+    JOIN library_entry le ON le.manga_id = m.id AND le.deleted_at IS NULL
+    WHERE p.completed = 0
+    ORDER BY p.updated_at DESC LIMIT ?`, [limit]);
+  return rows.map(px);
+}
+
+export async function getStats() {
+  const db = await getDb();
+  const one = async (sql: string) => (await db.getFirstAsync<{ n: number }>(sql))?.n ?? 0;
+  const chaptersRead = await one('SELECT COUNT(*) AS n FROM chapter WHERE read = 1');
+  const pagesTurned = await one('SELECT COALESCE(SUM(page_index + 1), 0) AS n FROM progress');
+  const librarySize = await one('SELECT COUNT(*) AS n FROM library_entry WHERE deleted_at IS NULL');
+  const bookmarks = await one('SELECT COUNT(*) AS n FROM bookmark');
+  const days = await db.getAllAsync<{ d: string }>(
+    `SELECT DISTINCT date(updated_at / 1000, 'unixepoch') AS d FROM progress ORDER BY d DESC LIMIT 90`);
+  const daySet = new Set(days.map((x) => x.d));
+
+  const fmt = (offset: number) => {
+    const t = new Date(); t.setDate(t.getDate() - offset);
+    return t.toISOString().slice(0, 10);
+  };
+  let streak = 0;
+  for (let i = 0; i < 365; i++) { if (daySet.has(fmt(i))) streak++; else break; }
+  const last7 = Array.from({ length: 7 }, (_, i) => {
+    const d = fmt(6 - i);
+    return { day: d.slice(5), on: daySet.has(d) };
+  });
+
+  return { chaptersRead, pagesTurned, librarySize, bookmarks, activeDays: daySet.size, streak, last7 };
+}
+
+
+export async function savePageLocal(pageId: string, localPath: string) {
+  const db = await getDb();
+  await db.runAsync('UPDATE page SET local_path=? WHERE id=?', [localPath, pageId]);
+}
+
+export async function clearPageLocals(chapterId: string) {
+  const db = await getDb();
+  await db.runAsync('UPDATE page SET local_path=NULL WHERE chapter_id=?', [chapterId]);
 }

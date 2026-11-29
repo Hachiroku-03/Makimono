@@ -14,21 +14,32 @@ export function Icon({ name, size = 20, color }: { name: string; size?: number; 
   return <Ionicons name={name as any} size={size} color={color ?? P.dim} />;
 }
 
-export function Capybara({ size = 34 }: { size?: number }) {
+export function Capybara({ size = 34, mood = 'happy' }: { size?: number; mood?: 'happy' | 'sleep' | 'peek' | 'read' }) {
   const s = size;
+  const eye = mood === 'sleep'
+    ? <View style={{ width: s * 0.13, height: s * 0.03, borderRadius: s * 0.02, backgroundColor: '#2b1a10' }} />
+    : <View style={{ width: s * 0.09, height: s * 0.09, borderRadius: s * 0.05, backgroundColor: '#2b1a10' }} />;
   return (
-    <View style={{ width: s, height: s, borderRadius: s * 0.28, backgroundColor: P.red, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' }}>
-      <View style={{ position: 'absolute', top: s * 0.16, left: s * 0.16, width: s * 0.2, height: s * 0.2, borderRadius: s * 0.1, backgroundColor: '#a9744a' }} />
-      <View style={{ position: 'absolute', top: s * 0.16, right: s * 0.16, width: s * 0.2, height: s * 0.2, borderRadius: s * 0.1, backgroundColor: '#a9744a' }} />
-      <View style={{ width: s * 0.72, height: s * 0.64, borderTopLeftRadius: s * 0.3, borderTopRightRadius: s * 0.3, backgroundColor: '#c68e5e', alignItems: 'center' }}>
-        <View style={{ flexDirection: 'row', marginTop: s * 0.16, gap: s * 0.22 }}>
-          <View style={{ width: s * 0.09, height: s * 0.09, borderRadius: s * 0.05, backgroundColor: '#2b1a10' }} />
-          <View style={{ width: s * 0.09, height: s * 0.09, borderRadius: s * 0.05, backgroundColor: '#2b1a10' }} />
+    <View style={{ width: s, height: s, alignItems: 'center', justifyContent: 'flex-end' }}>
+      {mood === 'sleep' && (
+        <Text style={{ position: 'absolute', top: 0, right: 0, color: P.faint, fontSize: s * 0.2, fontWeight: '800' }}>z z</Text>
+      )}
+      <View style={{ width: s, height: s * 0.92, borderRadius: s * 0.28, backgroundColor: P.red, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' }}>
+        <View style={{ position: 'absolute', top: s * 0.14, left: s * 0.16, width: s * 0.2, height: s * 0.2, borderRadius: s * 0.1, backgroundColor: '#a9744a' }} />
+        <View style={{ position: 'absolute', top: s * 0.14, right: s * 0.16, width: s * 0.2, height: s * 0.2, borderRadius: s * 0.1, backgroundColor: '#a9744a' }} />
+        <View style={{ width: s * 0.72, height: s * 0.64, borderTopLeftRadius: s * 0.3, borderTopRightRadius: s * 0.3, backgroundColor: '#c68e5e', alignItems: 'center' }}>
+          <View style={{ flexDirection: 'row', marginTop: s * 0.16, gap: s * 0.22 }}>{eye}{eye}</View>
+          <View style={{ marginTop: s * 0.07, width: s * 0.4, height: s * 0.24, borderRadius: s * 0.1, backgroundColor: '#e6bb8c', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: s * 0.1 }}>
+            <View style={{ width: s * 0.06, height: s * 0.06, borderRadius: s * 0.03, backgroundColor: '#7a4f2c' }} />
+            <View style={{ width: s * 0.06, height: s * 0.06, borderRadius: s * 0.03, backgroundColor: '#7a4f2c' }} />
+          </View>
         </View>
-        <View style={{ marginTop: s * 0.07, width: s * 0.4, height: s * 0.24, borderRadius: s * 0.1, backgroundColor: '#e6bb8c', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: s * 0.1 }}>
-          <View style={{ width: s * 0.06, height: s * 0.06, borderRadius: s * 0.03, backgroundColor: '#7a4f2c' }} />
-          <View style={{ width: s * 0.06, height: s * 0.06, borderRadius: s * 0.03, backgroundColor: '#7a4f2c' }} />
-        </View>
+        {mood === 'read' && (
+          <View style={{ position: 'absolute', bottom: s * 0.05, width: s * 0.52, height: s * 0.16, borderRadius: s * 0.05, backgroundColor: P.cream }} />
+        )}
+        {mood === 'peek' && (
+          <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: s * 0.22, backgroundColor: P.surface, borderTopWidth: 1, borderColor: P.line }} />
+        )}
       </View>
     </View>
   );
@@ -70,6 +81,16 @@ export function Chip({ label, active, onPress, count }: any) {
       <Text style={[s.chipT, { color: active ? P.ink : P.dim }]}>{label}</Text>
       {count !== undefined && <Text style={[s.chipC, { color: active ? P.ink + 'cc' : P.faint }]}>{count}</Text>}
     </Pressable>
+  );
+}
+
+export function CapyEmpty({ title, hint, size = 88 }: { title: string; hint?: string; icon?: string; size?: number }) {
+  return (
+    <View style={{ alignItems: 'center', justifyContent: 'center', paddingVertical: 52, paddingHorizontal: 32, gap: 14 }}>
+      <Capybara size={size} />
+      <Text style={{ color: P.text, fontSize: 16, fontWeight: '800', textAlign: 'center' }}>{title}</Text>
+      {!!hint && <Text style={{ color: P.faint, fontSize: 13, textAlign: 'center', lineHeight: 19 }}>{hint}</Text>}
+    </View>
   );
 }
 
@@ -198,7 +219,8 @@ export function Section({ title, children }: any) {
 
 export function Sheet({ open, onClose, title, children }: any) {
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+        <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}
+      statusBarTranslucent navigationBarTranslucent>
       <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: '#04050899' }} />
       <View style={s.sheet}>
         <View style={s.grab} />
@@ -210,9 +232,12 @@ export function Sheet({ open, onClose, title, children }: any) {
 }
 
 export function Empty({ icon, title, hint }: any) {
+  const mood = String(icon ?? '').includes('time') ? 'sleep'
+    : String(icon ?? '').includes('bookmark') || String(icon ?? '').includes('cloud') ? 'read'
+      : String(icon ?? '').includes('search') ? 'peek' : 'happy';
   return (
     <View style={s.empty}>
-      <View style={{ opacity: 0.5 }}><Icon name={icon} size={40} color={P.faint} /></View>
+      <Capybara size={84} mood={mood as any} />
       <Text style={s.emptyT}>{title}</Text>
       <Text style={s.emptyH}>{hint}</Text>
     </View>

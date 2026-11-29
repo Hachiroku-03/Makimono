@@ -1,0 +1,9 @@
+services:
+  makimono-backend:
+    build: ./backend
+    container_name: makimono-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/data:/app/data

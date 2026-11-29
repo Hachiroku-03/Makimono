@@ -3,6 +3,8 @@ import { View, Text, FlatList, Pressable, TextInput, ScrollView, StyleSheet, use
 import { P } from '../theme';
 import { useApp } from '../store';
 import * as db from '../db/repo';
+import ServerResults from './ServerResults';
+import MangaDexResults from './MangaDexResults';
 import { Header, IconBtn, Icon, Cover, Segmented, Empty, Snack, useAccent, useBg, top } from '../Ui';
 
 const GENRES = ['Action', 'Fantasy', 'Comedy', 'Drama', 'Sports', 'Mystery'];
@@ -106,7 +108,12 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
         {results ? (
           <FlatList data={results} keyExtractor={(i) => i.id}
             contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 110 }}
-            ListEmptyComponent={<Empty icon="search-outline" title="No matches" hint="Try another title or genre." />}
+            ListFooterComponent={
+              <>
+                <ServerResults q={q} open={open} />
+                <MangaDexResults q={q} open={open} />
+              </>
+            }
             renderItem={({ item }) => (
               <Pressable onPress={() => { if (q.trim()) submit(q); open(item.id); }} style={s.row}>
                 <Cover uri={item.cover_url} w={44} h={64} radius={8} label={item.title} />
@@ -174,15 +181,23 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
           <Pressable style={[s.tile, { backgroundColor: P.surface, borderColor: P.hair }]} onPress={() => openPage('downloads')}>
             <Icon name="download" size={20} color={a} /><Text style={s.tileT}>Downloads</Text>
           </Pressable>
+          <Pressable style={[s.tile, { backgroundColor: P.surface, borderColor: P.hair }]} onPress={() => openPage('mangadex')}>
+            <Icon name="globe" size={20} color={a} /><Text style={s.tileT}>MangaDex</Text>
+          </Pressable>
         </View>
 
         {suggest.length > 0 && (
           <View style={{ marginTop: 22 }}>
             <View style={s.between}>
               <Text style={s.section}>Suggestions</Text>
-              <Pressable onPress={() => { setSuggest([...suggest].sort(() => Math.random() - 0.5)); setSugIdx(0); }}>
-                <Text style={[s.link, { color: a }]}>Shuffle</Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <Pressable onPress={() => { setSuggest([...suggest].sort(() => Math.random() - 0.5)); setSugIdx(0); }}>
+                  <Text style={[s.link, { color: a }]}>Shuffle</Text>
+                </Pressable>
+                <Pressable onPress={() => openPage('suggestions')}>
+                  <Text style={[s.link, { color: a }]}>See all</Text>
+                </Pressable>
+              </View>
             </View>
             <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}
               onMomentumScrollEnd={(e) => setSugIdx(Math.round(e.nativeEvent.contentOffset.x / Math.max(1, width - 32)))}>

@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { P, CATEGORIES } from '../theme';
 import { useApp } from '../store';
 import * as db from '../db/repo';
+import { select, success, warn } from '../haptics';
 import { Icon, IconBtn, Chip, Sheet, Row, Cover, Snack, useAccent, useBg, dayLabel } from '../Ui';
 
 const fmtTime = (pages: number) => {
@@ -36,7 +37,6 @@ export default function Details({ id, back, read, openManga }: any) {
   const [gridOpen, setGridOpen] = useState(false);
   const [markOpen, setMarkOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [chOpen, setChOpen] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
 
   const openSheet = () => {
@@ -71,7 +71,7 @@ export default function Details({ id, back, read, openManga }: any) {
     setMarks(await db.getBookmarks(mm.id));
   };
   useEffect(() => { load(); }, [id, rev, asc]);
-  useEffect(() => { closeSheet(); }, [id]);
+  useEffect(() => { closeSheet(); setSel([]); }, [id]);
   if (!m) return <View style={{ flex: 1, backgroundColor: bg }} />;
 
   const totalPages = chs.reduce((n, c) => n + (c.page_count ?? 0), 0);
@@ -98,19 +98,33 @@ export default function Details({ id, back, read, openManga }: any) {
     toast('History removed', async () => { await db.restoreProgress(snap); bump(); });
   };
 
-  const toggleSel = (id: string) => setSel((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+    const toggleSel = (cid: string) => { select(); setSel((p) => (p.includes(cid) ? p.filter((x) => x !== cid) : [...p, cid])); };
   const downloadSel = async () => {
-    for (const id of sel) {
-      const pages = await db.getPages(id);
+    for (const cid of sel) {
+      const pages = await db.getPages(cid);
       await Image.prefetch(pages.map((p: any) => p.uri));
-      await db.setDownloaded(id, true);
+      await db.setDownloaded(cid, true);
     }
-    bump(); toast(`Cached ${sel.length} chapters for offline`); setSel([]);
+    bump(); success(); toast(`Cached ${sel.length} chapters for offline`); setSel([]);
   };
   const deleteSel = async () => {
-    for (const id of sel) await db.setDownloaded(id, false);
-    bump(); toast(`Removed ${sel.length} from offline`); setSel([]);
+    for (const cid of sel) await db.setDownloaded(cid, false);
+    bump(); warn(); toast(`Removed ${sel.length} from offline`); setSel([]);
   };
+
+  const selBar = sel.length > 0 && (
+    <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 10 }}>
+      <Pressable style={[s.selBtn, { backgroundColor: a }]} onPress={downloadSel}>
+        <Icon name="download" size={15} color={P.ink} /><Text style={[s.selBtnT, { color: P.ink }]}>Download</Text>
+      </Pressable>
+      <Pressable style={[s.selBtn, { borderColor: P.magenta + '66' }]} onPress={deleteSel}>
+        <Icon name="trash-outline" size={15} color={P.magenta} /><Text style={[s.selBtnT, { color: P.magenta }]}>Delete</Text>
+      </Pressable>
+      <Pressable style={[s.selBtn, { borderColor: P.line }]} onPress={() => setSel([])}>
+        <Text style={[s.selBtnT, { color: P.dim }]}>Cancel</Text>
+      </Pressable>
+    </View>
+  );
 
   const chapterRow = (c: any) => {
     const on = sel.includes(c.id);
@@ -125,10 +139,10 @@ export default function Details({ id, back, read, openManga }: any) {
           <Text style={s.chM}>#{c.number} · {dayLabel(c.published_at)} · {c.page_count}p{c.page_index > 0 && !c.completed ? ` · pg ${c.page_index + 1}` : ''}</Text>
         </View>
         {c.completed ? <Icon name="checkmark-circle" size={16} color={P.jade} /> : null}
-        <IconBtn size={17} name={c.downloaded ? 'download' : 'cloud-download-outline'}
-          tint={c.downloaded ? P.jade : P.faint} onPress={async () => {
-            if (c.downloaded) { await db.setDownloaded(c.id, false); bump(); toast(`Removed ${c.title} from offline`); }
-            else { const pages = await db.getPages(c.id); await Image.prefetch(pages.map((p: any) => p.uri)); await db.setDownloaded(c.id, true); bump(); toast(`${c.title} cached for offline`); }
+        <IconBtn size={17} name={c.downloaded ? 'trash-outline' : 'cloud-download-outline'}
+          tint={c.downloaded ? P.magenta : P.faint} onPress={async () => {
+            if (c.downloaded) { await db.setDownloaded(c.id, false); bump(); warn(); toast(`Removed ${c.title} from offline`); }
+            else { const pages = await db.getPages(c.id); await Image.prefetch(pages.map((p: any) => p.uri)); await db.setDownloaded(c.id, true); bump(); success(); toast(`${c.title} cached for offline`); }
           }} />
       </Pressable>
     );
@@ -151,7 +165,7 @@ export default function Details({ id, back, read, openManga }: any) {
           <Cover uri={m.cover_url} w={112} h={168} radius={14} label={m.title} />
           <View style={{ flex: 1, gap: 8 }}>
             <Text style={s.title}>{m.title}</Text>
-            <Pressable onPress={() => (m.inLibrary ? setCatOpen(true) : (async () => { await db.setLibrary(id, true); bump(); await load(); toast('Added to library'); })())}
+            <Pressable onPress={() => (m.inLibrary ? setCatOpen(true) : (async () => { await db.setLibrary(id, true); bump(); success(); await load(); toast('Added to library'); })())}
               style={[s.favBtn, { borderColor: m.inLibrary ? a + '88' : P.line }]}>
               <Icon name={m.inLibrary ? 'heart' : 'heart-outline'} size={15} color={m.inLibrary ? a : P.dim} />
               <Text style={[s.favT, { color: m.inLibrary ? a : P.dim }]}>{m.inLibrary ? m.category : 'Favorite this'}</Text>
@@ -169,6 +183,8 @@ export default function Details({ id, back, read, openManga }: any) {
             <Row icon="pulse-outline" label="State" hint={m.status} />
             <View style={s.sep} />
             <Row icon="list-outline" label="Chapters" hint={`${readCount} of ${chs.length} read · ${fmtTime(totalPages)}`} />
+                    <Row icon="checkmark-done" label="Mark all as read" onPress={async () => { await db.markAllRead(id); setMoreOpen(false); bump(); success(); toast('All chapters marked read'); }} />
+        <Row icon="heart-dislike" label="Remove from library" onPress={async () => { await db.setLibrary(id, false); setMoreOpen(false); bump(); warn(); await load(); toast('Removed from library'); }} />
             <View style={s.sep} />
             <View style={{ padding: 14 }}>
               <View style={s.between}><Text style={s.lab}>Progress</Text><Text style={[s.lab, { color: a }]}>{pct}%</Text></View>
@@ -204,7 +220,6 @@ export default function Details({ id, back, read, openManga }: any) {
         </View>
       </ScrollView>
 
-      {/* Kotatsu-style peek bar + drag-up chapter sheet */}
       <View style={[s.peek, { backgroundColor: P.overlay, paddingBottom: 10 + insets.bottom }]}>
         <View {...pan.panHandlers}>
           <View style={s.handle} />
@@ -230,10 +245,12 @@ export default function Details({ id, back, read, openManga }: any) {
         <Animated.View style={{ height: sheetH, overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ paddingTop: 6, paddingBottom: 20 }}>
             <View style={[s.sheetHead, { borderBottomColor: P.hair }]}>
-              <Text style={s.chTitle}>{chs.length} chapters</Text>
+              <Text style={s.chTitle}>{sel.length ? `${sel.length} selected` : `${chs.length} chapters`}</Text>
               <IconBtn name="swap-vertical" active={!asc} onPress={() => setAsc(!asc)} />
             </View>
+            {selBar}
             {chs.map(chapterRow)}
+            <Text style={s.hint}>Long-press a chapter to select several for download or delete.</Text>
           </ScrollView>
         </Animated.View>
       </View>
@@ -243,24 +260,6 @@ export default function Details({ id, back, read, openManga }: any) {
           <Row key={c} label={c} icon="folder-outline" onPress={async () => { await db.setLibrary(id, true, c); setCatOpen(false); bump(); await load(); toast(`Moved to ${c}`); }}
             right={m.category === c ? <Icon name="checkmark" size={18} color={a} /> : null} />
         ))}
-      </Sheet>
-
-      <Sheet open={chOpen} onClose={() => { setChOpen(false); setSel([]); }} title={sel.length ? `${sel.length} selected` : 'Chapters'}>
-        {sel.length > 0 && (
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-            <Pressable style={[s.selBtn, { backgroundColor: a }]} onPress={downloadSel}>
-              <Icon name="download" size={15} color={P.ink} /><Text style={[s.selBtnT, { color: P.ink }]}>Download</Text>
-            </Pressable>
-            <Pressable style={[s.selBtn, { borderColor: P.magenta + '66' }]} onPress={deleteSel}>
-              <Icon name="trash-outline" size={15} color={P.magenta} /><Text style={[s.selBtnT, { color: P.magenta }]}>Delete</Text>
-            </Pressable>
-            <Pressable style={[s.selBtn, { borderColor: P.line }]} onPress={() => setSel([])}>
-              <Text style={[s.selBtnT, { color: P.dim }]}>Cancel</Text>
-            </Pressable>
-          </View>
-        )}
-        <ScrollView style={{ maxHeight: 400 }}>{chs.map(chapterRow)}</ScrollView>
-        <Text style={s.hint}>Long-press a chapter to select several for download or delete.</Text>
       </Sheet>
 
       <Sheet open={gridOpen} onClose={() => setGridOpen(false)} title="Chapter grid">

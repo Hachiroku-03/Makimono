@@ -6,12 +6,17 @@
     "@expo/vector-icons": "^15.0.2",
     "@shopify/flash-list": "^2.3.3",
     "expo": "~58.1.0",
+    "expo-battery": "~58.0.4",
+    "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-file-system": "~58.0.15",
+    "expo-haptics": "~58.0.8",
     "expo-image": "~58.0.19",
     "expo-keep-awake": "~58.0.4",
     "expo-media-library": "~58.0.14",
     "expo-navigation-bar": "~58.0.4",
+    "expo-network": "~58.0.6",
+    "expo-notifications": "~58.1.10",
     "expo-screen-orientation": "~58.0.4",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
@@ -24,6 +29,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "sharp": "^0.35.6",
     "typescript": "~6.0.3"
   },
   "scripts": {

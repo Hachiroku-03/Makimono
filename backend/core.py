@@ -6,11 +6,16 @@ import sqlite3
 
 from fastapi import Header, HTTPException
 
-DB = os.environ.get("MAKIMONO_DB", "makimono.db")
+import os
+
+_DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+os.makedirs(_DATA, exist_ok=True)
+DB_PATH = os.environ.get("MAKIMONO_DB", os.path.join(_DATA, "makimono.db"))
+
 
 
 def db():
-    con = sqlite3.connect(DB)
+    con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     return con
 

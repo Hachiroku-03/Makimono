@@ -22,7 +22,9 @@ import Stats from './src/screens/Stats';
 import Suggestions from './src/screens/Suggestions';
 import { startNotifyWatcher } from './src/notify/service';
 import { setProxyOrigin } from './src/sources/proxy';
-import { DownloadsScreen, BookmarksScreen, SourcesScreen } from './src/screens/Pages';
+import DownloadsScreen from './src/screens/Downloads';   // was: { DownloadsScreen } from './src/screens/Pages'
+import { initDownloads } from './src/download/manager';
+import { BookmarksScreen, SourcesScreen } from './src/screens/Pages';
 
 type Tab = 'library' | 'updates' | 'browse' | 'history' | 'more';
 
@@ -73,11 +75,13 @@ function Root() {
 
         const settings = await db.readSettings();
         setProxyOrigin(settings.sync_url ?? '');
+        await initDownloads();
       } catch (e: any) {
         setErr(e?.message ?? String(e));
       }
     })();
   }, [boot]);
+  
 
   useEffect(() => startNotifyWatcher(bump), [bump]);
 

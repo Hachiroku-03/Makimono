@@ -604,3 +604,20 @@ export async function clearPageLocals(chapterId: string) {
   const db = await getDb();
   await db.runAsync('UPDATE page SET local_path=NULL WHERE chapter_id=?', [chapterId]);
 }
+
+export async function dlUpsert(chapterId: string, state: string, done: number, total: number) {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT INTO download_task (id, chapter_id, state, bytes_done, bytes_total, updated_at)
+     VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, bytes_done=excluded.bytes_done, bytes_total=excluded.bytes_total, updated_at=excluded.updated_at`,
+    [chapterId, chapterId, state, done, total, Date.now()]);
+}
+export async function listDownloadTasks() {
+  const db = await getDb();
+  return db.getAllAsync<{ chapter_id: string; state: string; bytes_done: number; bytes_total: number }>(
+    `SELECT chapter_id, state, bytes_done, bytes_total FROM download_task WHERE state != 'done' ORDER BY updated_at DESC`);
+}
+export async function removeDownloadTask(chapterId: string) {
+  const db = await getDb();
+  await db.runAsync('DELETE FROM download_task WHERE id=?', [chapterId]);
+}

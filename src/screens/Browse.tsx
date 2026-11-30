@@ -5,9 +5,12 @@ import { useApp } from '../store';
 import * as db from '../db/repo';
 import ServerResults from './ServerResults';
 import MangaDexResults from './MangaDexResults';
+import { discoveryFeed } from '../sources/mangadex';
+import { proxyUrl } from '../sources/proxy';
 import { Header, IconBtn, Icon, Cover, Segmented, Empty, Snack, useAccent, useBg, top } from '../Ui';
 
 const GENRES = ['Action', 'Fantasy', 'Comedy', 'Drama', 'Sports', 'Mystery'];
+const shuffle = (arr: any[]) => [...arr].sort(() => Math.random() - 0.5);
 
 export default function Browse({ open, openPage }: { open: (id: string) => void; openPage: (p: string) => void }) {
   const a = useAccent();
@@ -34,7 +37,10 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
       setHistory(await db.getSearchHistory());
       const pool = await db.searchAll('');
       setAll(pool);
-      setSuggest([...pool].sort(() => Math.random() - 0.5).slice(0, 8));
+      const localSug = shuffle(pool).slice(0, 8); // fallback when the live feed can't reach MangaDex
+      discoveryFeed('top', 8)
+        .then((r) => setSuggest(r.length ? r : localSug))
+        .catch(() => setSuggest(localSug));
     })();
   }, [rev]);
 
@@ -75,7 +81,7 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
           ListEmptyComponent={<Empty icon="search-outline" title="No results" hint="Nothing here matches." />}
           renderItem={({ item }) => (
             <Pressable onPress={() => open(item.id)} style={{ width: cw }}>
-              <Cover uri={item.cover_url} w={cw} h={cw * 1.48} label={item.title} />
+              <Cover uri={proxyUrl(item.cover_url)} w={cw} h={cw * 1.48} label={item.title} />
               <Text style={s.t} numberOfLines={2}>{item.title}</Text>
               <Text style={s.meta} numberOfLines={1}>{item.status}</Text>
             </Pressable>
@@ -116,7 +122,7 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
             }
             renderItem={({ item }) => (
               <Pressable onPress={() => { if (q.trim()) submit(q); open(item.id); }} style={s.row}>
-                <Cover uri={item.cover_url} w={44} h={64} radius={8} label={item.title} />
+                <Cover uri={proxyUrl(item.cover_url)} w={44} h={64} radius={8} label={item.title} />
                 <View style={{ flex: 1 }}>
                   <Text style={[s.t, { marginTop: 0 }]} numberOfLines={1}>{item.title}</Text>
                   <Text style={s.m} numberOfLines={1}>{item.author}</Text>
@@ -157,11 +163,11 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
     <View style={{ flex: 1, backgroundColor: bg }}>
       <Header title="Browse" sub="Sources, suggestions and more" />
       <View style={{ paddingHorizontal: 16 }}>
+        {/* three-dots icon removed */}
         <Pressable style={s.search} onPress={() => setSearching(true)}>
           <Icon name="search" size={16} color={P.faint} />
           <Text style={s.placeholder} numberOfLines={1}>Search manga</Text>
           <View style={{ flex: 1 }} />
-          <Icon name="ellipsis-vertical" size={16} color={P.faint} />
         </Pressable>
       </View>
 
@@ -171,8 +177,7 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
             onPress={() => setSrc(db.SOURCES.find((x) => x.id === 'local'))}>
             <Icon name="folder-open" size={20} color={a} /><Text style={s.tileT}>Local storage</Text>
           </Pressable>
-          <Pressable style={[s.tile, { backgroundColor: P.surface, borderColor: P.hair }]}
-            onPress={() => { const p = all.length ? all[Math.floor(Math.random() * all.length)] : null; if (p) open(p.id); }}>
+          <Pressable style={[s.tile, { backgroundColor: P.surface, borderColor: P.hair }]} onPress={() => { const p = all.length ? all[Math.floor(Math.random() * all.length)] : null; if (p) open(p.id); }}>
             <Icon name="dice" size={20} color={a} /><Text style={s.tileT}>Random</Text>
           </Pressable>
           <Pressable style={[s.tile, { backgroundColor: P.surface, borderColor: P.hair }]} onPress={() => openPage('bookmarks')}>
@@ -186,39 +191,47 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
           </Pressable>
         </View>
 
-        {suggest.length > 0 && (
-          <View style={{ marginTop: 22 }}>
-            <View style={s.between}>
-              <Text style={s.section}>Suggestions</Text>
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <Pressable onPress={() => { setSuggest([...suggest].sort(() => Math.random() - 0.5)); setSugIdx(0); }}>
-                  <Text style={[s.link, { color: a }]}>Shuffle</Text>
-                </Pressable>
-                <Pressable onPress={() => openPage('suggestions')}>
-                  <Text style={[s.link, { color: a }]}>See all</Text>
-                </Pressable>
-              </View>
-            </View>
-            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}
-              onMomentumScrollEnd={(e) => setSugIdx(Math.round(e.nativeEvent.contentOffset.x / Math.max(1, width - 32)))}>
-              {suggest.map((mm) => (
-                <Pressable key={mm.id} onPress={() => open(mm.id)} style={{ width: width - 32 }}>
-                  <View style={[s.sugCard, { backgroundColor: P.surface, borderColor: P.hair }]}>
-                    <Cover uri={mm.cover_url} w={56} h={56} radius={12} label={mm.title} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[s.t, { marginTop: 0 }]} numberOfLines={1}>{mm.title}</Text>
-                      <Text style={s.m} numberOfLines={1}>{mm.genre}</Text>
-                    </View>
-                    <Icon name="chevron-forward" size={16} color={P.faint} />
-                  </View>
-                </Pressable>
-              ))}
-            </ScrollView>
-            <View style={s.dots}>
-              {suggest.map((_, i) => <View key={i} style={[s.dot, { backgroundColor: i === sugIdx ? a : P.line }]} />)}
+        {/* Suggestions block now ALWAYS renders, with a self-explaining empty state */}
+        <View style={{ marginTop: 22 }}>
+          <View style={s.between}>
+            <Text style={s.section}>Suggestions</Text>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <Pressable onPress={() => { setSuggest(shuffle(suggest)); setSugIdx(0); }}>
+                <Text style={[s.link, { color: a }]}>Shuffle</Text>
+              </Pressable>
+              <Pressable onPress={() => openPage('suggestions')}>
+                <Text style={[s.link, { color: a }]}>See all</Text>
+              </Pressable>
             </View>
           </View>
-        )}
+
+          {suggest.length === 0 ? (
+            <Text style={[s.m, { marginTop: 10 }]}>
+              No picks yet. Set your backend URL in More → Sync to load live MangaDex titles, or import one from Browse → MangaDex first.
+            </Text>
+          ) : (
+            <>
+              <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}
+                onMomentumScrollEnd={(e) => setSugIdx(Math.round(e.nativeEvent.contentOffset.x / Math.max(1, width - 32)))}>
+                {suggest.map((mm) => (
+                  <Pressable key={mm.id} onPress={() => open(mm.id)} style={{ width: width - 32 }}>
+                    <View style={[s.sugCard, { backgroundColor: P.surface, borderColor: P.hair }]}>
+                      <Cover uri={proxyUrl(mm.cover_url)} w={56} h={56} radius={12} label={mm.title} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[s.t, { marginTop: 0 }]} numberOfLines={1}>{mm.title}</Text>
+                        <Text style={s.m} numberOfLines={1}>{mm.genre}</Text>
+                      </View>
+                      <Icon name="chevron-forward" size={16} color={P.faint} />
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <View style={s.dots}>
+                {suggest.map((_, i) => <View key={i} style={[s.dot, { backgroundColor: i === sugIdx ? a : P.line }]} />)}
+              </View>
+            </>
+          )}
+        </View>
 
         <View style={{ marginTop: 22 }}>
           <View style={s.between}>

@@ -160,3 +160,19 @@ export async function latestChapter(mdId: string): Promise<{ title: string; publ
   if (!ch) return null;
   return { title: ch.attributes.title || `Chapter ${ch.attributes.chapter}`, published_at: new Date(ch.attributes.publishAt).getTime() };
 }
+
+// Valid /manga order keys (camelCase): title, followedCount, latestUploadedChapter,
+// relevance, createdAt, updatedAt, rating. Anything else → 400 "not defined".
+export async function discoveryFeed(kind: 'top' | 'latest' | 'random', limit = 24) {
+  const base: Params = {
+    'availableTranslatedLanguage[]': ['en'],
+    'hasAvailableChapters': 'true',
+    limit: String(limit),
+    'includes[]': ['cover_art', 'author', 'artist', 'tag'],
+  };
+  if (kind === 'top') Object.assign(base, { 'order[followedCount]': 'desc' });
+  else if (kind === 'latest') Object.assign(base, { 'order[latestUploadedChapter]': 'desc' });
+  else Object.assign(base, { 'order[createdAt]': 'desc', offset: String(Math.floor(Math.random() * 400)) });
+  const data = await api('/manga', base);
+  return (data.data ?? []).map(mapManga);
+}

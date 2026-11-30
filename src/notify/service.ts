@@ -70,8 +70,10 @@ async function checkOnce(force = false): Promise<number> {
 
 export async function ensurePermission() {
   if (Platform.OS === 'web') return;
-  const cur = await Notifications.getPermissionsAsync();
-  if (cur.status !== 'granted') await Notifications.requestPermissionsAsync();
+  try {
+    const cur = await Notifications.getPermissionsAsync();
+    if (cur.status !== 'granted') await Notifications.requestPermissionsAsync();
+  } catch { /* permission flow unavailable on this build — alerts just won't fire, app still runs */ }
 }
 
 export async function checkNow(bump: () => void): Promise<number> {

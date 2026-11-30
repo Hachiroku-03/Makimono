@@ -11,6 +11,7 @@
       "resizeMode": "contain",
       "backgroundColor": "#07080c"
     },
+    
     "android": {
       "package": "com.hachiroku03.makimono",
       "adaptiveIcon": {
@@ -22,6 +23,9 @@
       "bundleIdentifier": "com.hachiroku03.makimono",
       "supportsTablet": true
     },
+    "plugins": [
+    "expo-notifications"
+     ],
     "web": {
       "favicon": "./assets/favicon.png"
     }

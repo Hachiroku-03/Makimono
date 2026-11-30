@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, Pressable, StyleSheet, StatusBar, Share, Animated, PanResponder, useWindowDimensions } from 'react-native';
+import { View, Text, ScrollView, Pressable, StyleSheet, StatusBar, Share, Modal, Animated, PanResponder, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { P, CATEGORIES } from '../theme';
 import { useApp } from '../store';
 import * as db from '../db/repo';
+import * as manager from '../download/manager';
 import { select, success, warn } from '../haptics';
-import { Icon, IconBtn, Chip, Sheet, Row, Cover, Snack, useAccent, useBg, dayLabel } from '../Ui';
+import { Icon, IconBtn, Chip, Row, Cover, Snack, useAccent, useBg, dayLabel } from '../Ui';
 
 const fmtTime = (pages: number) => {
   const mins = Math.round((pages * 4) / 60);
@@ -14,11 +14,26 @@ const fmtTime = (pages: number) => {
   return h ? `${h} h ${m} m` : `${m} m`;
 };
 
+function BottomSheet({ open, onClose, title, children }: any) {
+  return (
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <View style={{ flex: 1, backgroundColor: '#04050899', justifyContent: 'flex-end' }}>
+        <Pressable onPress={onClose} style={{ flex: 1 }} />
+        <View style={s.sheet}>
+          <View style={s.handle} />
+          {!!title && <Text style={s.sheetTitle}>{title}</Text>}
+          <ScrollView style={{ maxHeight: 460 }}>{children}</ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export default function Details({ id, back, read, openManga }: any) {
   const a = useAccent();
   const bg = useBg();
   const insets = useSafeAreaInsets();
-  const { height: winH } = useWindowDimensions();
+  const { width, height: winH } = useWindowDimensions();
   const SHEET_H = Math.round(winH * 0.62);
   const rev = useApp((s) => s.rev);
   const bump = useApp((s) => s.bump);
@@ -30,42 +45,26 @@ export default function Details({ id, back, read, openManga }: any) {
   const [asc, setAsc] = useState(true);
   const [expand, setExpand] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const sheetOpenRef = useRef(false);
-  sheetOpenRef.current = sheetOpen;
+  const sheetOpenRef = useRef(false); sheetOpenRef.current = sheetOpen;
   const anim = useRef(new Animated.Value(0)).current;
   const [catOpen, setCatOpen] = useState(false);
-  const [gridOpen, setGridOpen] = useState(false);
+  const [gridMode, setGridMode] = useState(false);   // in-place toggle, NOT a modal
   const [markOpen, setMarkOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
 
-  const openSheet = () => {
-    setSheetOpen(true);
-    Animated.spring(anim, { toValue: 1, useNativeDriver: false, friction: 9, tension: 70 }).start();
-  };
-  const closeSheet = () => {
-    setSheetOpen(false);
-    Animated.timing(anim, { toValue: 0, duration: 180, useNativeDriver: false }).start();
-  };
+  const openSheet = () => { setSheetOpen(true); Animated.spring(anim, { toValue: 1, useNativeDriver: false, friction: 9, tension: 70 }).start(); };
+  const closeSheet = () => { setSheetOpen(false); Animated.timing(anim, { toValue: 0, duration: 180, useNativeDriver: false }).start(); };
 
   const pan = useRef(PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 6,
-    onPanResponderMove: (_, g) => {
-      const v = sheetOpenRef.current ? 1 - g.dy / SHEET_H : -g.dy / 140;
-      anim.setValue(Math.min(1, Math.max(0, v)));
-    },
-    onPanResponderRelease: (_, g) => {
-      const v = sheetOpenRef.current ? 1 - g.dy / SHEET_H : -g.dy / 140;
-      if (v > 0.45) openSheet(); else closeSheet();
-    },
-    onPanResponderTerminate: () => {
-      if (sheetOpenRef.current) openSheet(); else closeSheet();
-    },
+    onPanResponderMove: (_, g) => { const v = sheetOpenRef.current ? 1 - g.dy / SHEET_H : -g.dy / 140; anim.setValue(Math.min(1, Math.max(0, v))); },
+    onPanResponderRelease: (_, g) => { const v = sheetOpenRef.current ? 1 - g.dy / SHEET_H : -g.dy / 140; if (v > 0.45) openSheet(); else closeSheet(); },
+    onPanResponderTerminate: () => { if (sheetOpenRef.current) openSheet(); else closeSheet(); },
   })).current;
 
   const load = async () => {
-    const mm = await db.getManga(id);
-    setM(mm);
+    const mm = await db.getManga(id); setM(mm);
     setChs(await db.getChapters(mm.id, asc));
     setRel(await db.getRelated(mm.id));
     setMarks(await db.getBookmarks(mm.id));
@@ -79,71 +78,62 @@ export default function Details({ id, back, read, openManga }: any) {
   const pct = chs.length ? Math.round((readCount / chs.length) * 100) : 0;
   const next = chs.find((c) => !c.read) ?? chs[0];
 
-  const downloadNext = async () => {
+  const downloadNext = () => {
     const targets = chs.filter((c) => !c.downloaded && !c.read).slice(0, 3);
     if (!targets.length) return toast('Nothing left to download');
-    for (const c of targets) {
-      const pages = await db.getPages(c.id);
-      await Image.prefetch(pages.map((p: any) => p.uri));
-      await db.setDownloaded(c.id, true);
-    }
-    bump(); toast(`Cached ${targets.length} chapters for offline`);
+    manager.enqueueMany(targets.map((c) => c.id)); success(); toast(`${targets.length} added to queue`);
   };
-
   const removeHist = async () => {
     const ids = chs.filter((c) => c.page_index > 0 || c.completed).map((c) => c.id);
     if (!ids.length) return toast('No reading history for this manga');
-    const snap = await db.removeHistory(ids);
-    setMoreOpen(false); bump();
+    const snap = await db.removeHistory(ids); setMoreOpen(false); bump();
     toast('History removed', async () => { await db.restoreProgress(snap); bump(); });
   };
-
-    const toggleSel = (cid: string) => { select(); setSel((p) => (p.includes(cid) ? p.filter((x) => x !== cid) : [...p, cid])); };
-  const downloadSel = async () => {
-    for (const cid of sel) {
-      const pages = await db.getPages(cid);
-      await Image.prefetch(pages.map((p: any) => p.uri));
-      await db.setDownloaded(cid, true);
-    }
-    bump(); success(); toast(`Cached ${sel.length} chapters for offline`); setSel([]);
-  };
-  const deleteSel = async () => {
-    for (const cid of sel) await db.setDownloaded(cid, false);
-    bump(); warn(); toast(`Removed ${sel.length} from offline`); setSel([]);
-  };
+  const toggleSel = (cid: string) => { select(); setSel((p) => (p.includes(cid) ? p.filter((x) => x !== cid) : [...p, cid])); };
+  const downloadSel = () => { manager.enqueueMany(sel); success(); toast(`${sel.length} added to queue`); setSel([]); };
+  const deleteSel = async () => { for (const cid of sel) { manager.cancel(cid); await db.setDownloaded(cid, false); } bump(); warn(); toast(`Removed ${sel.length} from offline`); setSel([]); };
 
   const selBar = sel.length > 0 && (
     <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 10 }}>
-      <Pressable style={[s.selBtn, { backgroundColor: a }]} onPress={downloadSel}>
-        <Icon name="download" size={15} color={P.ink} /><Text style={[s.selBtnT, { color: P.ink }]}>Download</Text>
-      </Pressable>
-      <Pressable style={[s.selBtn, { borderColor: P.magenta + '66' }]} onPress={deleteSel}>
-        <Icon name="trash-outline" size={15} color={P.magenta} /><Text style={[s.selBtnT, { color: P.magenta }]}>Delete</Text>
-      </Pressable>
-      <Pressable style={[s.selBtn, { borderColor: P.line }]} onPress={() => setSel([])}>
-        <Text style={[s.selBtnT, { color: P.dim }]}>Cancel</Text>
-      </Pressable>
+      <Pressable style={[s.selBtn, { backgroundColor: a }]} onPress={downloadSel}><Icon name="download" size={15} color={P.ink} /><Text style={[s.selBtnT, { color: P.ink }]}>Download</Text></Pressable>
+      <Pressable style={[s.selBtn, { borderColor: P.magenta + '66' }]} onPress={deleteSel}><Icon name="trash-outline" size={15} color={P.magenta} /><Text style={[s.selBtnT, { color: P.magenta }]}>Delete</Text></Pressable>
+      <Pressable style={[s.selBtn, { borderColor: P.line }]} onPress={() => setSel([])}><Text style={[s.selBtnT, { color: P.dim }]}>Cancel</Text></Pressable>
     </View>
   );
 
   const chapterRow = (c: any) => {
     const on = sel.includes(c.id);
     return (
-      <Pressable key={c.id} onPress={() => (sel.length ? toggleSel(c.id) : read(c.id))}
-        onLongPress={() => toggleSel(c.id)}
+      <Pressable key={c.id} onPress={() => (sel.length ? toggleSel(c.id) : read(c.id))} onLongPress={() => toggleSel(c.id)}
         style={({ pressed }) => [s.ch, on && { backgroundColor: a + '14' }, pressed && !on && { backgroundColor: P.raised }]}>
-        {on ? <Icon name="checkmark-circle" size={16} color={a} />
-          : c.id === next?.id ? <Icon name="play" size={13} color={P.jade} /> : <View style={{ width: 13 }} />}
+        {on ? <Icon name="checkmark-circle" size={16} color={a} /> : c.id === next?.id ? <Icon name="play" size={13} color={P.jade} /> : <View style={{ width: 13 }} />}
         <View style={{ flex: 1 }}>
           <Text style={[s.chT, c.read && { color: P.faint }]} numberOfLines={1}>{c.title}</Text>
           <Text style={s.chM}>#{c.number} · {dayLabel(c.published_at)} · {c.page_count}p{c.page_index > 0 && !c.completed ? ` · pg ${c.page_index + 1}` : ''}</Text>
         </View>
         {c.completed ? <Icon name="checkmark-circle" size={16} color={P.jade} /> : null}
-        <IconBtn size={17} name={c.downloaded ? 'trash-outline' : 'cloud-download-outline'}
-          tint={c.downloaded ? P.magenta : P.faint} onPress={async () => {
-            if (c.downloaded) { await db.setDownloaded(c.id, false); bump(); warn(); toast(`Removed ${c.title} from offline`); }
-            else { const pages = await db.getPages(c.id); await Image.prefetch(pages.map((p: any) => p.uri)); await db.setDownloaded(c.id, true); bump(); success(); toast(`${c.title} cached for offline`); }
+        <IconBtn size={17} name={c.downloaded ? 'trash-outline' : 'cloud-download-outline'} tint={c.downloaded ? P.magenta : P.faint}
+          onPress={async () => {
+            if (c.downloaded) { manager.cancel(c.id); await db.setDownloaded(c.id, false); bump(); warn(); toast(`Removed ${c.title} from offline`); }
+            else { manager.enqueue(c.id); success(); toast(`${c.title} added to queue`); }
           }} />
+      </Pressable>
+    );
+  };
+
+  // Kotatsu-style grid, computed from real width, rendered IN the peek panel
+  const gridCols = Math.max(4, Math.floor((width - 32) / 60));
+  const cellW = (width - 32 - (gridCols - 1) * 8) / gridCols;
+  const gridRows: any[][] = [];
+  for (let i = 0; i < chs.length; i += gridCols) gridRows.push(chs.slice(i, i + gridCols));
+  const gridCell = (c: any) => {
+    const on = sel.includes(c.id);
+    return (
+      <Pressable key={c.id} onPress={() => (sel.length ? toggleSel(c.id) : read(c.id))} onLongPress={() => toggleSel(c.id)}
+        style={[s.gridCell, { width: cellW }, on && { backgroundColor: a + '22', borderColor: a }, c.read && !on && { opacity: 0.4 }, c.id === next?.id && !on && { borderColor: a }]}>
+        {on ? <Icon name="checkmark-circle" size={14} color={a} /> : c.id === next?.id ? <Icon name="play" size={11} color={P.jade} /> : null}
+        <Text style={[s.gridT, { color: c.read && !on ? P.faint : P.text }]} numberOfLines={1}>{c.number}</Text>
+        <Text style={s.gridSub}>{c.page_count}p</Text>
       </Pressable>
     );
   };
@@ -183,8 +173,6 @@ export default function Details({ id, back, read, openManga }: any) {
             <Row icon="pulse-outline" label="State" hint={m.status} />
             <View style={s.sep} />
             <Row icon="list-outline" label="Chapters" hint={`${readCount} of ${chs.length} read · ${fmtTime(totalPages)}`} />
-                    <Row icon="checkmark-done" label="Mark all as read" onPress={async () => { await db.markAllRead(id); setMoreOpen(false); bump(); success(); toast('All chapters marked read'); }} />
-        <Row icon="heart-dislike" label="Remove from library" onPress={async () => { await db.setLibrary(id, false); setMoreOpen(false); bump(); warn(); await load(); toast('Removed from library'); }} />
             <View style={s.sep} />
             <View style={{ padding: 14 }}>
               <View style={s.between}><Text style={s.lab}>Progress</Text><Text style={[s.lab, { color: a }]}>{pct}%</Text></View>
@@ -193,10 +181,7 @@ export default function Details({ id, back, read, openManga }: any) {
           </View>
 
           <Pressable onPress={() => setExpand(!expand)} style={{ marginTop: 16 }}>
-            <View style={s.between}>
-              <Text style={s.section}>Description</Text>
-              <Text style={[s.link, { color: a }]}>{expand ? 'Less' : 'More'}</Text>
-            </View>
+            <View style={s.between}><Text style={s.section}>Description</Text><Text style={[s.link, { color: a }]}>{expand ? 'Less' : 'More'}</Text></View>
             <Text style={s.desc} numberOfLines={expand ? undefined : 3}>{m.description}</Text>
           </Pressable>
 
@@ -206,7 +191,7 @@ export default function Details({ id, back, read, openManga }: any) {
 
           {rel.length > 0 && (
             <View style={{ marginTop: 22 }}>
-              <Text style={s.section}>Related manga</Text>
+              <Text style={s.section}>Related from your library</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }} contentContainerStyle={{ gap: 12, paddingRight: 16 }}>
                 {rel.map((r) => (
                   <Pressable key={r.id} onPress={() => openManga(r.id)} style={{ width: 96 }}>
@@ -224,22 +209,15 @@ export default function Details({ id, back, read, openManga }: any) {
         <View {...pan.panHandlers}>
           <View style={s.handle} />
           <View style={s.peekRow}>
-            <Pressable style={[s.peekBtn, sheetOpen && { backgroundColor: '#00000070' }]} onPress={() => (sheetOpen ? closeSheet() : openSheet())}>
-              <Icon name="list" size={19} color={sheetOpen ? P.text : P.dim} />
+            <Pressable style={[s.peekBtn, sheetOpen && { backgroundColor: '#00000070' }]} onPress={() => (sheetOpen ? closeSheet() : openSheet())}><Icon name="list" size={19} color={sheetOpen ? P.text : P.dim} /></Pressable>
+            <Pressable style={[s.peekBtn, gridMode && { backgroundColor: '#00000070' }]}
+              onPress={() => { setGridMode((v) => !v); if (!sheetOpenRef.current) openSheet(); }}>
+              <Icon name={gridMode ? 'grid' : 'apps-outline'} size={19} color={gridMode ? P.text : P.dim} />
             </Pressable>
-            <Pressable style={[s.peekBtn, gridOpen && { backgroundColor: '#00000070' }]} onPress={() => setGridOpen(true)}>
-              <Icon name="grid" size={19} color={gridOpen ? P.text : P.dim} />
-            </Pressable>
-            <Pressable style={[s.peekBtn, markOpen && { backgroundColor: '#00000070' }]} onPress={async () => { setMarks(await db.getBookmarks(id)); setMarkOpen(true); }}>
-              <Icon name="bookmark" size={19} color={markOpen ? P.text : P.dim} />
-            </Pressable>
+            <Pressable style={[s.peekBtn, markOpen && { backgroundColor: '#00000070' }]} onPress={async () => { setMarks(await db.getBookmarks(id)); setMarkOpen(true); }}><Icon name="bookmark" size={19} color={markOpen ? P.text : P.dim} /></Pressable>
             <View style={{ flex: 1 }} />
-            <Pressable onPress={() => next && read(next.id)} style={[s.contBtn, { backgroundColor: a }]}>
-              <Text style={[s.contT, { color: P.ink }]}>{readCount ? 'Continue' : 'Start'}</Text>
-            </Pressable>
-            <Pressable onPress={() => (sheetOpen ? closeSheet() : openSheet())} style={[s.chevBtn, { backgroundColor: a }]}>
-              <Icon name={sheetOpen ? 'chevron-up' : 'chevron-down'} size={16} color={P.ink} />
-            </Pressable>
+            <Pressable onPress={() => next && read(next.id)} style={[s.contBtn, { backgroundColor: a }]}><Text style={[s.contT, { color: P.ink }]}>{readCount ? 'Continue' : 'Start'}</Text></Pressable>
+            <Pressable onPress={() => (sheetOpen ? closeSheet() : openSheet())} style={[s.chevBtn, { backgroundColor: a }]}><Icon name={sheetOpen ? 'chevron-up' : 'chevron-down'} size={16} color={P.ink} /></Pressable>
           </View>
         </View>
         <Animated.View style={{ height: sheetH, overflow: 'hidden' }}>
@@ -249,44 +227,41 @@ export default function Details({ id, back, read, openManga }: any) {
               <IconBtn name="swap-vertical" active={!asc} onPress={() => setAsc(!asc)} />
             </View>
             {selBar}
-            {chs.map(chapterRow)}
-            <Text style={s.hint}>Long-press a chapter to select several for download or delete.</Text>
+            {gridMode ? (
+              <View style={{ gap: 8, paddingTop: 8 }}>
+                {gridRows.map((row, ri) => (
+                  <View key={ri} style={{ flexDirection: 'row', gap: 8 }}>
+                    {row.map(gridCell)}
+                    {Array.from({ length: gridCols - row.length }).map((_, k) => <View key={'e' + k} style={{ width: cellW }} />)}
+                  </View>
+                ))}
+              </View>
+            ) : chs.map(chapterRow)}
+            <Text style={s.hint}>{gridMode ? 'Tap a tile to read · long-press to select.' : 'Long-press a chapter to select several for download or delete.'}</Text>
           </ScrollView>
         </Animated.View>
       </View>
 
-      <Sheet open={catOpen} onClose={() => setCatOpen(false)} title="Category">
+      <BottomSheet open={catOpen} onClose={() => setCatOpen(false)} title="Category">
         {CATEGORIES.map((c) => (
-          <Row key={c} label={c} icon="folder-outline" onPress={async () => { await db.setLibrary(id, true, c); setCatOpen(false); bump(); await load(); toast(`Moved to ${c}`); }}
+          <Row key={c} label={c} icon="folder-outline" onPress={async () => { await db.setLibrary(id, true, c); setCatOpen(false); bump(); success(); await load(); toast(`Moved to ${c}`); }}
             right={m.category === c ? <Icon name="checkmark" size={18} color={a} /> : null} />
         ))}
-      </Sheet>
+      </BottomSheet>
 
-      <Sheet open={gridOpen} onClose={() => setGridOpen(false)} title="Chapter grid">
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, maxHeight: 420 }}>
-          {chs.map((c) => (
-            <Pressable key={c.id} onPress={() => { setGridOpen(false); read(c.id); }}
-              style={[s.gridCell, c.read && { opacity: 0.45 }, c.id === next?.id && { borderColor: a }]}>
-              <Text style={[s.gridT, { color: c.read ? P.faint : P.text }]}>{c.number}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </Sheet>
-
-      <Sheet open={markOpen} onClose={() => setMarkOpen(false)} title="Bookmarks">
+      <BottomSheet open={markOpen} onClose={() => setMarkOpen(false)} title="Bookmarks">
         {marks.length === 0 && <Text style={s.meta}>No bookmarks in this manga yet.</Text>}
         {marks.map((b) => (
-          <Row key={b.id} icon="bookmark" label={b.chapter_title} hint={`Page ${b.page_index + 1}`}
-            onPress={() => { setMarkOpen(false); read(b.chapter_id); }} />
+          <Row key={b.id} icon="bookmark" label={b.chapter_title} hint={`Page ${b.page_index + 1}`} onPress={() => { setMarkOpen(false); read(b.chapter_id); }} />
         ))}
-      </Sheet>
+      </BottomSheet>
 
-      <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
-        <Row icon="download" label="Download next chapters" hint="Cache up to 3 for offline" onPress={downloadNext} />
+      <BottomSheet open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
+        <Row icon="download" label="Download next chapters" hint="Queue up to 3 for offline" onPress={downloadNext} />
         <Row icon="time-outline" label="Remove from history" onPress={removeHist} />
-        <Row icon="checkmark-done" label="Mark all as read" onPress={async () => { await db.markAllRead(id); setMoreOpen(false); bump(); toast('All chapters marked read'); }} />
-        <Row icon="heart-dislike" label="Remove from library" onPress={async () => { await db.setLibrary(id, false); setMoreOpen(false); bump(); await load(); toast('Removed from library'); }} />
-      </Sheet>
+        <Row icon="checkmark-done" label="Mark all as read" onPress={async () => { await db.markAllRead(id); setMoreOpen(false); bump(); success(); toast('All chapters marked read'); }} />
+        <Row icon="heart-dislike" label="Remove from library" onPress={async () => { await db.setLibrary(id, false); setMoreOpen(false); bump(); warn(); await load(); toast('Removed from library'); }} />
+      </BottomSheet>
       <Snack />
     </View>
   );
@@ -314,13 +289,16 @@ const s = StyleSheet.create({
   contBtn: { height: 42, paddingHorizontal: 22, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   contT: { fontSize: 14, fontWeight: '900' },
   chevBtn: { height: 42, width: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
+  sheet: { backgroundColor: P.overlay, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 10, paddingHorizontal: 16, paddingBottom: 28, borderTopWidth: 1, borderColor: P.hair },
+  sheetTitle: { color: P.text, fontSize: 17, fontWeight: '800', marginBottom: 8 },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, marginBottom: 4 },
   chTitle: { color: P.text, fontSize: 15, fontWeight: '800' },
   ch: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, borderBottomWidth: 1, borderColor: P.hair },
   chT: { color: P.text, fontSize: 13.5, fontWeight: '600' },
   chM: { color: P.faint, fontSize: 11.5, marginTop: 3 },
-  gridCell: { width: 52, height: 44, borderRadius: 10, borderWidth: 1, borderColor: P.line, alignItems: 'center', justifyContent: 'center', backgroundColor: P.raised },
-  gridT: { fontSize: 14, fontWeight: '800' },
+  gridCell: { height: 60, borderRadius: 12, borderWidth: 1, borderColor: P.line, alignItems: 'center', justifyContent: 'center', backgroundColor: P.raised, gap: 1 },
+  gridT: { fontSize: 14, fontWeight: '900' },
+  gridSub: { color: P.faint, fontSize: 9, fontWeight: '700' },
   meta: { color: P.faint, fontSize: 12 },
   selBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1 },
   selBtnT: { fontSize: 12.5, fontWeight: '800' },

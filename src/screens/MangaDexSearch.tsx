@@ -4,6 +4,7 @@ import { P } from '../theme';
 import { useApp } from '../store';
 import { searchManga } from '../sources/mangadex';
 import * as db from '../db/repo';
+import { proxyUrl } from '../sources/proxy';
 import { success, error } from '../haptics';
 import { Header, IconBtn, Icon, Cover, Empty, Snack, useAccent, useBg, top } from '../Ui';
 
@@ -81,7 +82,7 @@ export default function MangaDexSearch({ back, open }: any) {
         }
         renderItem={({ item }) => (
           <Pressable onPress={() => tap(item)} disabled={busy} style={s.row}>
-            <Cover uri={item.cover_url} w={46} h={68} radius={9} label={item.title} />
+            <Cover uri={proxyUrl(item.cover_url)} w={46} h={68} radius={9} label={item.title} />
             <View style={{ flex: 1 }}>
               <Text style={s.t} numberOfLines={1}>{item.title}</Text>
               <Text style={s.m} numberOfLines={1}>{item.author}</Text>

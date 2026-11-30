@@ -4,6 +4,7 @@ import { P } from '../theme';
 import { useApp } from '../store';
 import { searchManga } from '../sources/mangadex';
 import * as db from '../db/repo';
+import { proxyUrl } from '../sources/proxy';
 import { Icon, Cover, useAccent } from '../Ui';
 import { success, error } from '../haptics';
 
@@ -42,7 +43,7 @@ export default function MangaDexResults({ q, open }: { q: string; open: (id: str
     }
     setBusy(false);
   };
-  
+
   return (
     <View style={{ marginTop: 18 }}>
       <View style={s.head}>
@@ -59,7 +60,7 @@ export default function MangaDexResults({ q, open }: { q: string; open: (id: str
       {rows.length === 0 && !busy && !err && <Text style={s.none}>No MangaDex matches for "{q}".</Text>}
       {rows.map((m) => (
         <Pressable key={m.id} onPress={() => tap(m)} disabled={busy} style={s.row}>
-          <Cover uri={m.cover_url} w={44} h={64} radius={8} label={m.title} />
+          <Cover uri={proxyUrl(m.cover_url)} w={44} h={64} radius={8} label={m.title} />
           <View style={{ flex: 1 }}>
             <Text style={s.t} numberOfLines={1}>{m.title}</Text>
             <Text style={s.m} numberOfLines={1}>{m.author}</Text>

@@ -100,6 +100,9 @@ class Creds(BaseModel):
 def health():
     return {"ok": True, "service": "makimono-sync", "version": "0.5.0"}
 
+@app.get("/")
+def root():
+    return {"ok": True, "service": "makimono-proxy", "docs": "/health", "proxy": "/mangadex/{path}", "images": "/img?url=..."}
 
 @app.post("/auth/register")
 def register(c: Creds):

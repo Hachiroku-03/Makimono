@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import * as FSL from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import * as db from '../db/repo';
+import { proxyUrl } from '../sources/proxy';
 
 const FS = FSL as any; // legacy typings disagree with the real 2-arg signatures
 
@@ -26,19 +27,29 @@ export const snapshot = () => [...active, ...queue];
 
 function dirFor(chapterId: string) { return `${FSL.documentDirectory}makimono/${chapterId}/`; }
 
+// ---- download notification: post once per real state change, never repost while streaming ----
+// expo-notifications can't edit a shown notification in place, so a repost = a new arrival = a
+// new heads-up pop. Android also freezes a channel's importance on first creation, so a MIN
+// channel can't be retro-fixed. Therefore the shade row appears once per transition and stays
+// put during progress; the live % lives on the in-app Downloads screen. Zero re-pops.
+const CHANNEL_ID = 'makimono_dl';      // fresh id => OS honors MIN (old 'downloads' was frozen)
+const CHANNEL_NAME = 'Downloads';
+
 let channelDone = false;
 async function ensureChannelSafe() {
   if (Platform.OS !== 'android' || channelDone) return;
-  const imp = (Notifications as any).AndroidImportance?.LOW;
-  const opts: any = { name: 'Downloads', vibrationPattern: [0, 0], lightColor: '#b49df9' };
-  if (typeof imp === 'number') opts.importance = imp;   // never pass undefined to native
-  try {
-    await Notifications.setNotificationChannelAsync('downloads', opts);
-    channelDone = true;
-  } catch {
-    /* native NPE on some expo-notifications builds — non-fatal; in-app queue still works */
-  }
+  const A = (Notifications as any).AndroidImportance;
+  const imp = A?.MIN ?? A?.LOW;                 // never hand undefined to native
+  const opts: any = { name: CHANNEL_NAME, vibrationPattern: [0, 0], lightColor: '#b49df9' };
+  if (typeof imp === 'number') opts.importance = imp;
+  try { await Notifications.setNotificationChannelAsync(CHANNEL_ID, opts); channelDone = true; }
+  catch { /* non-fatal; in-app queue still works */ }
 }
+
+let postedKey = '';                             // `${chapterId}|${state}` of the row currently shown
+const stateWord = (st: DlState) =>
+  st === 'running' ? 'Downloading…' : st === 'paused' ? 'Paused' :
+  st === 'queued' ? 'Queued' : st === 'error' ? 'Failed' : 'Done';
 
 export async function initDownloads() {
   if (initialised) return; initialised = true;
@@ -86,22 +97,22 @@ function pump() {
 async function run(t: Task) {
   if (t.busy) return; t.busy = true;
   try {
-    const pages = await db.getPages(t.chapterId);
-    t.total = pages.length;
+    const { getPageUrls } = await import('../sources/mangadex');   // raw urls, force fresh
+    const live = await getPageUrls(t.chapterId, true);
+    if (!live.length) throw new Error('no pages');
+    t.total = live.length;
     const dir = dirFor(t.chapterId);
     await FS.makeDirectoryAsync(dir, { intermediates: true });
     let done = 0;
-    for (let i = 0; i < pages.length; i++) {
+    for (let i = 0; i < live.length; i++) {
       if (t.cancelled) break;
       if (t.paused) { t.state = 'paused'; db.dlUpsert(t.chapterId, 'paused', done, t.total); emit(); syncNotif(); t.busy = false; return; }
-      const p = pages[i];
+      const raw = live[i];                       // { url, saver? }  RAW canonical url
       const dest = `${dir}${i}.jpg`;
-      if (p.uri.startsWith('file://')) {
-        done = i + 1; t.done = done; continue; // already local
-      }
       const ex = await FS.getInfoAsync(dest);
-      if (!ex.exists) await FS.downloadAsync(p.uri, dest); // proxied url → backend adds UA
-      await db.savePageLocal(p.id, dest);
+      if (!ex.exists) await FS.downloadAsync(proxyUrl(raw.url), dest);   // proxied → backend adds UA
+      const pid = await db.upsertPage(t.chapterId, i, raw.url);          // CREATE the row (stable id)
+      await db.savePageLocal(pid, dest);                                // now the UPDATE hits a real row
       done = i + 1; t.done = done;
       db.dlUpsert(t.chapterId, 'running', done, t.total);
       emit(); syncNotif();
@@ -147,17 +158,30 @@ export function resumeAll() {
   emit(); pump();
 }
 
+
 function syncNotif() {
   if (Platform.OS !== 'android') return;
-  const cur = active.find((t) => t.state === 'running') || active[0] || queue[0];
+  // only ever show the actively-running / paused / failed chapter; ignore pure-queue items so a
+  // not-yet-started download doesn't throw a transient pop — it pops once, when it truly begins.
+  const cur =
+    active.find((t) => t.state === 'running') ||
+    active.find((t) => t.state === 'paused')  ||
+    active.find((t) => t.state === 'error')   ||
+    active[0];
+  const key = cur ? `${cur.chapterId}|${cur.state}` : '';
+  if (key === postedKey) return;                // same chapter + same state => do NOTHING (no re-pop)
+  postedKey = key;
   (async () => {
-    await ensureChannelSafe();                       // <-- added, guarded
+    await ensureChannelSafe();
     if (notifId) { try { await Notifications.dismissNotificationAsync(notifId); } catch {} notifId = null; }
-    if (!cur) return;
-    const pct = Math.round((cur.done / Math.max(1, cur.total)) * 100);
+    if (!cur) return;                           // queue drained => row cleared silently, no new pop
     try {
       notifId = await Notifications.scheduleNotificationAsync({
-        content: { title: 'Makimono · Downloads', body: `${cur.mangaTitle} — ${pct}% · ${cur.title}`, sticky: true, data: { kind: 'dl' } },
+        content: {
+          title: 'Makimono · Downloads',
+          body: `${stateWord(cur.state)} · ${cur.mangaTitle} — ${cur.title}`,
+          data: { kind: 'dl' },
+        },
         trigger: null,
       });
     } catch { notifId = null; }

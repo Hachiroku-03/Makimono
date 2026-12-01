@@ -376,13 +376,37 @@ export async function getDownloaded() {
   return rows.map(px);
 }
 
+async function migrateTags(db: any) {
+  try { await db.runAsync('ALTER TABLE manga ADD COLUMN md_tags TEXT'); } catch {}
+}
+
 export async function getRelated(mangaId: string) {
-  const db = await getDb();
-  const m = await db.getFirstAsync<{ genre: string }>('SELECT genre FROM manga WHERE id=?', [mangaId]);
-  const first = String(m?.genre ?? '').split('·')[0]?.trim();
+  const db = await getDb(); await migrateTags(db);
+  const row = await db.getFirstAsync<any>('SELECT source_id, remote_id, md_tags, genre FROM manga WHERE id=?', [mangaId]);
+  if (!row) return [];
+  // live tag-match when it's a MangaDex title with stored tags and a proxy is configured
+  if (row.source_id === 'mangadex' && row.md_tags) {
+    const s = await readSettings();
+    if ((s.sync_url ?? '').trim()) {
+      try {
+        const { relatedFromTags } = await import('../sources/mangadex');
+        const live = await relatedFromTags(JSON.parse(row.md_tags), row.remote_id, 8);
+        if (live.length) return live.map(px);
+      } catch { /* fall through to library match */ }
+    }
+  }
+  const first = String(row.genre ?? '').split('·')[0]?.trim();      // offline / non-md fallback
   if (!first) return [];
   const rows = await db.getAllAsync<any>('SELECT id,title,cover_url,status FROM manga WHERE id!=? AND genre LIKE ? LIMIT 8', [mangaId, `%${first}%`]);
   return rows.map(px);
+}
+
+export async function getRandomLibrary() {
+  const db = await getDb();
+  const r = await db.getFirstAsync<any>(
+    `SELECT m.id, m.title, m.cover_url FROM manga m JOIN library_entry le ON le.manga_id=m.id
+     WHERE le.deleted_at IS NULL ORDER BY RANDOM() LIMIT 1`);
+  return r ? px(r) : null;
 }
 
 export async function browse(sourceId: string, q: string, tab: 'popular' | 'latest') {
@@ -500,12 +524,13 @@ export async function importMangaDexManga(manga: any) {
   const db = await getDb();
   await db.withTransactionAsync(async () => {
     // store the RAW canonical cover url; proxyUrl() wraps it at read time so changing
-    // your backend IP never invalidates saved data
+    // your backend IP never invalidates saved data. md_tags powers tag-based "more like this".
+    await migrateTags(db);
     await db.runAsync(
-      `INSERT OR REPLACE INTO manga (id, source_id, remote_id, title, cover_url, author, description, status, genre, source_name, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT OR REPLACE INTO manga (id, source_id, remote_id, title, cover_url, author, description, status, genre, source_name, md_tags, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
       [manga.id, 'mangadex', manga.id, manga.title, manga.cover_url, manga.author,
-       manga.description, manga.status, manga.genre, 'MangaDex', Date.now()]);
+       manga.description, manga.status, manga.genre, 'MangaDex', JSON.stringify(manga.tag_ids ?? []), Date.now()]);
 
     const chapters = await (await import('../sources/mangadex')).getChapters(manga.id);
     for (const c of chapters) {

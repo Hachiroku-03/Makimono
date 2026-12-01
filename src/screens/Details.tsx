@@ -41,6 +41,7 @@ export default function Details({ id, back, read, openManga }: any) {
   const [m, setM] = useState<any>(null);
   const [chs, setChs] = useState<any[]>([]);
   const [rel, setRel] = useState<any[]>([]);
+  const [relLoading, setRelLoading] = useState(true);
   const [marks, setMarks] = useState<any[]>([]);
   const [asc, setAsc] = useState(true);
   const [expand, setExpand] = useState(false);
@@ -65,10 +66,12 @@ export default function Details({ id, back, read, openManga }: any) {
   const load = async () => {
     const mm = await db.getManga(id); setM(mm);
     setChs(await db.getChapters(mm.id, asc));
-    setRel(await db.getRelated(mm.id));
     setMarks(await db.getBookmarks(mm.id));
   };
   useEffect(() => { load(); }, [id, rev, asc]);
+  useEffect(() => { let on = true; setRelLoading(true);
+  db.getRelated(id).then((r) => { if (on) { setRel(r); setRelLoading(false); } }).catch(() => on && setRelLoading(false));
+  return () => { on = false; }; }, [id, rev]);
   useEffect(() => { closeSheet(); setSel([]); setPanelMode('list'); }, [id]);
   if (!m) return <View style={{ flex: 1, backgroundColor: bg }} />;
 
@@ -188,9 +191,15 @@ export default function Details({ id, back, read, openManga }: any) {
             {String(m.genre ?? '').split('·').map((g: string) => <Chip key={g} label={g.trim()} />)}
           </View>
 
-          {rel.length > 0 && (
-            <View style={{ marginTop: 22 }}>
-              <Text style={s.section}>Related from your library</Text>
+          <View style={{ marginTop: 22 }}>
+            <Text style={s.section}>More like this</Text>
+            {relLoading ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }} contentContainerStyle={{ gap: 12, paddingRight: 16 }}>
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <View key={i} style={{ width: 96, height: 142, borderRadius: 10, backgroundColor: P.raised }} />
+                ))}
+              </ScrollView>
+            ) : rel.length > 0 ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }} contentContainerStyle={{ gap: 12, paddingRight: 16 }}>
                 {rel.map((r) => (
                   <Pressable key={r.id} onPress={() => openManga(r.id)} style={{ width: 96 }}>
@@ -199,8 +208,10 @@ export default function Details({ id, back, read, openManga }: any) {
                   </Pressable>
                 ))}
               </ScrollView>
-            </View>
-          )}
+            ) : (
+              <Text style={[s.meta, { marginTop: 8 }]}>No similar titles found right now.</Text>
+            )}
+          </View>
         </View>
       </ScrollView>
 

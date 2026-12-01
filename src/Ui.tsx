@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, Modal, StatusBar, Switch, ActivityIndicator } from 'react-native';
+import React, { useState, useRef, useEffect } from 'react';
+import { View, Text, Pressable, StyleSheet, Modal, StatusBar, Switch, ActivityIndicator, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { P, RAD, themeAccent, themeDeep, bgFor } from './theme';
@@ -15,32 +15,81 @@ export function Icon({ name, size = 20, color }: { name: string; size?: number; 
 }
 
 export function Capybara({ size = 34, mood = 'happy' }: { size?: number; mood?: 'happy' | 'sleep' | 'peek' | 'read' }) {
+  const a = useAccent();
+  const line = a;                       // stroke follows the theme accent; swap to P.cream for fixed white-on-black
   const s = size;
-  const eye = mood === 'sleep'
-    ? <View style={{ width: s * 0.13, height: s * 0.03, borderRadius: s * 0.02, backgroundColor: '#2b1a10' }} />
-    : <View style={{ width: s * 0.09, height: s * 0.09, borderRadius: s * 0.05, backgroundColor: '#2b1a10' }} />;
+  const bw = Math.max(1.5, s * 0.05);   // stroke weight scales with size
+  const out = (style: any) => [{ position: 'absolute', borderColor: line, borderWidth: bw, backgroundColor: 'transparent' }, style];
+  const bar = (style: any) => [{ position: 'absolute', backgroundColor: line }, style];
+  const dot = (x: number, y: number, d: number) => (
+    <View style={{ position: 'absolute', left: x, top: y, width: d, height: d, borderRadius: d / 2, backgroundColor: line }} />
+  );
+
+  const peekH = s * 0.66;
+  const H = mood === 'peek' ? peekH : s;
+
   return (
-    <View style={{ width: s, height: s, alignItems: 'center', justifyContent: 'flex-end' }}>
-      {mood === 'sleep' && (
-        <Text style={{ position: 'absolute', top: 0, right: 0, color: P.faint, fontSize: s * 0.2, fontWeight: '800' }}>z z</Text>
-      )}
-      <View style={{ width: s, height: s * 0.92, borderRadius: s * 0.28, backgroundColor: P.red, overflow: 'hidden', alignItems: 'center', justifyContent: 'flex-end' }}>
-        <View style={{ position: 'absolute', top: s * 0.14, left: s * 0.16, width: s * 0.2, height: s * 0.2, borderRadius: s * 0.1, backgroundColor: '#a9744a' }} />
-        <View style={{ position: 'absolute', top: s * 0.14, right: s * 0.16, width: s * 0.2, height: s * 0.2, borderRadius: s * 0.1, backgroundColor: '#a9744a' }} />
-        <View style={{ width: s * 0.72, height: s * 0.64, borderTopLeftRadius: s * 0.3, borderTopRightRadius: s * 0.3, backgroundColor: '#c68e5e', alignItems: 'center' }}>
-          <View style={{ flexDirection: 'row', marginTop: s * 0.16, gap: s * 0.22 }}>{eye}{eye}</View>
-          <View style={{ marginTop: s * 0.07, width: s * 0.4, height: s * 0.24, borderRadius: s * 0.1, backgroundColor: '#e6bb8c', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: s * 0.1 }}>
-            <View style={{ width: s * 0.06, height: s * 0.06, borderRadius: s * 0.03, backgroundColor: '#7a4f2c' }} />
-            <View style={{ width: s * 0.06, height: s * 0.06, borderRadius: s * 0.03, backgroundColor: '#7a4f2c' }} />
+    <View style={{ width: s, height: H, overflow: mood === 'peek' ? 'hidden' : 'visible' }}>
+      {/* ears */}
+      <View style={out({ top: s * 0.06, left: s * 0.20, width: s * 0.18, height: s * 0.18, borderRadius: s * 0.09 })} />
+      <View style={out({ top: s * 0.06, right: s * 0.20, width: s * 0.18, height: s * 0.18, borderRadius: s * 0.09 })} />
+
+      {/* head / body outline */}
+      <View style={out({ top: s * 0.14, left: s * 0.09, width: s * 0.82, height: s * 0.70, borderRadius: s * 0.32 })} />
+
+      {/* eyes */}
+      {mood === 'sleep' ? (
+        <>
+          <View style={bar({ top: s * 0.36, left: s * 0.27, width: s * 0.13, height: bw, borderRadius: bw })} />
+          <View style={bar({ top: s * 0.36, right: s * 0.27, width: s * 0.13, height: bw, borderRadius: bw })} />
+          <Text style={{ position: 'absolute', top: 0, right: 0, color: line, fontSize: s * 0.18, fontWeight: '800' }}>z z</Text>
+        </>
+      ) : (
+        <>
+          <View style={out({ top: s * 0.30, left: s * 0.27, width: s * 0.14, height: s * 0.14, borderRadius: s * 0.07, alignItems: 'center', justifyContent: 'center' })}>
+            <View style={{ width: s * 0.05, height: s * 0.05, borderRadius: s * 0.025, backgroundColor: line }} />
           </View>
-        </View>
-        {mood === 'read' && (
-          <View style={{ position: 'absolute', bottom: s * 0.05, width: s * 0.52, height: s * 0.16, borderRadius: s * 0.05, backgroundColor: P.cream }} />
-        )}
-        {mood === 'peek' && (
-          <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: s * 0.22, backgroundColor: P.surface, borderTopWidth: 1, borderColor: P.line }} />
-        )}
-      </View>
+          <View style={out({ top: s * 0.30, right: s * 0.27, width: s * 0.14, height: s * 0.14, borderRadius: s * 0.07, alignItems: 'center', justifyContent: 'center' })}>
+            <View style={{ width: s * 0.05, height: s * 0.05, borderRadius: s * 0.025, backgroundColor: line }} />
+          </View>
+        </>
+      )}
+
+      {/* cheek ticks */}
+      {mood !== 'peek' && (
+        <>
+          <View style={bar({ top: s * 0.45, left: s * 0.72, width: bw, height: s * 0.09, transform: [{ rotate: '25deg' }] })} />
+          <View style={bar({ top: s * 0.48, left: s * 0.76, width: bw, height: s * 0.09, transform: [{ rotate: '25deg' }] })} />
+        </>
+      )}
+
+      {/* snout */}
+      <View style={out({ top: s * 0.52, left: s * 0.29, width: s * 0.42, height: s * 0.22, borderRadius: s * 0.10 })} />
+      {dot(s * 0.40, s * 0.57, s * 0.05)}
+      {dot(s * 0.55, s * 0.57, s * 0.05)}
+      <View style={bar({ top: s * 0.66, left: s * 0.43, width: s * 0.14, height: bw, borderRadius: bw })} />
+
+      {/* feet */}
+      {mood !== 'read' && mood !== 'peek' && (
+        <>
+          <View style={bar({ top: s * 0.84, left: s * 0.30, width: bw, height: s * 0.10 })} />
+          <View style={bar({ top: s * 0.84, left: s * 0.49, width: bw, height: s * 0.10 })} />
+          <View style={bar({ top: s * 0.84, left: s * 0.68, width: bw, height: s * 0.10 })} />
+        </>
+      )}
+
+      {/* book (read mood) */}
+      {mood === 'read' && (
+        <>
+          <View style={out({ top: s * 0.74, left: s * 0.24, width: s * 0.52, height: s * 0.20, borderRadius: s * 0.04 })} />
+          <View style={bar({ top: s * 0.74, left: s * 0.49, width: bw, height: s * 0.20 })} />
+          <View style={bar({ top: s * 0.80, left: s * 0.29, width: s * 0.16, height: bw })} />
+          <View style={bar({ top: s * 0.80, left: s * 0.55, width: s * 0.16, height: bw })} />
+        </>
+      )}
+
+      {/* ledge (peek mood) */}
+      {mood === 'peek' && <View style={bar({ bottom: 0, left: 0, width: s, height: bw })} />}
     </View>
   );
 }
@@ -271,16 +320,20 @@ export function Snack() {
   const snack = useApp((s) => s.snack);
   const dismiss = useApp((s) => s.dismiss);
   const a = useAccent();
+  const y = useRef(new Animated.Value(-40)).current;
+  useEffect(() => {
+    if (snack) { y.setValue(-40); Animated.spring(y, { toValue: 0, useNativeDriver: true, friction: 8, tension: 90 }).start(); }
+  }, [snack, y]);
   if (!snack) return null;
   return (
-    <View style={[s.snack, { borderColor: a + '44' }]}>
+    <Animated.View style={[s.snack, { borderColor: a + '44', transform: [{ translateY: y }] }]}>
       <Text style={s.snackT} numberOfLines={2}>{snack.msg}</Text>
       {snack.undo && (
         <Pressable onPress={() => { snack.undo!(); dismiss(); }} hitSlop={8}>
           <Text style={[s.snackU, { color: a }]}>UNDO</Text>
         </Pressable>
       )}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -334,7 +387,7 @@ const s = StyleSheet.create({
   btnT: { fontSize: 14, fontWeight: '800' },
   fab: { position: 'absolute', right: 16, flexDirection: 'row', alignItems: 'center', gap: 8, height: 52, paddingHorizontal: 18, borderRadius: 16, elevation: 5, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   fabT: { color: P.ink, fontSize: 14, fontWeight: '900' },
-  snack: { position: 'absolute', left: 14, right: 14, bottom: 86, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: P.overlay, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 14 },
+  snack: { position: 'absolute', left: 14, right: 14, top: top() + 10, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: P.overlay, borderRadius: 14, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 14, elevation: 14, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
   snackT: { flex: 1, color: P.text, fontSize: 13 },
   snackU: { fontSize: 12.5, fontWeight: '900', letterSpacing: 0.6 },
 });

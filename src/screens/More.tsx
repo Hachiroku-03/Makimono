@@ -44,6 +44,7 @@ export default function More({
   const [checking, setChecking] = useState(false);
   const [notifyOn, setNotifyOn] = useState(true);
   const [liteOn, setLiteOn] = useState(false);
+  const [suggestOn, setSuggestOn] = useState(true);
 
   useEffect(() => {
     db.stats().then(setStat);
@@ -53,6 +54,7 @@ export default function More({
     db.readSettings().then((s) => {
       setNotifyOn(s.notify_enabled !== '0');
       setLiteOn(s.lite_mode === '1');
+      setSuggestOn(s.suggest_enabled !== '0');
     });
   }, []);
 
@@ -160,6 +162,20 @@ export default function More({
                 onChange={async (v: boolean) => {
                   setNotifyOn(v);
                   await db.writeSetting('notify_enabled', v ? '1' : '0');
+                }}
+              />
+            }
+          />
+
+          <Row
+            label="Random pick suggestion"
+            hint="A quiet daily “read this next” notification"
+            right={
+              <Toggle
+                value={suggestOn}
+                onChange={async (v: boolean) => {
+                  setSuggestOn(v);
+                  await db.writeSetting('suggest_enabled', v ? '1' : '0');
                 }}
               />
             }

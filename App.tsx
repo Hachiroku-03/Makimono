@@ -74,10 +74,10 @@ useEffect(() => {
       setProxyOrigin(s.sync_url ?? '');
       await db.pruneMock();
       await boot();
+      await initDownloads();                  // restore queue + start pumping
     } catch (e: any) { setErr(e?.message ?? String(e)); }
   })();
 }, [boot]);
-  
 
   useEffect(() => startNotifyWatcher(bump), [bump]);
 

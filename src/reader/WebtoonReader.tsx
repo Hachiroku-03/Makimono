@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Pressable, useWindowDimensions } from 'react-native';
+import { Pressable, View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { Image } from 'expo-image';
 
@@ -57,6 +57,10 @@ const PageItem = memo(function PageItem({
 }) {
   const [h, setH] = useState(() => heights.get(page.id) ?? estimateHeight(width, page, crop));
   const settled = useRef(false);
+  const [prog, setProg] = useState<number | null>(null);   // 0..1 when known, else null = indeterminate
+  const [err, setErr] = useState(false);
+  const [tryKey, setTryKey] = useState(0);
+  const isNet = page.uri.startsWith('http');
 
   useEffect(() => {
     const known = heights.get(page.id);
@@ -66,9 +70,9 @@ const PageItem = memo(function PageItem({
 
   const onLoad = useCallback(
     (e: any) => {
+      setErr(false); setProg(null);
       if (settled.current) return;
-      const iw = e?.source?.width;
-      const ih = e?.source?.height;
+      const iw = e?.source?.width, ih = e?.source?.height;
       if (!iw || !ih) return;
       const nh = (width / iw) * ih * (crop ? 0.94 : 1);
       const old = heights.get(page.id);
@@ -81,17 +85,42 @@ const PageItem = memo(function PageItem({
     [width, crop, heights, page.id]
   );
 
+  const onProgress = useCallback((e: any) => {
+    const { loaded, total } = e?.nativeEvent ?? e ?? {};
+    if (total > 0) setProg(Math.min(1, loaded / total));
+  }, []);
+
   return (
     <Pressable onPress={onTap} onLongPress={onLongPress} style={{ marginBottom: gap }}>
-      <Image
-        source={{ uri: page.uri }}
-        style={{ width, height: h }}
-        contentFit={crop ? 'cover' : 'contain'}
-        cachePolicy="memory-disk"
-        recyclingKey={page.id}
-        transition={0}
-        onLoad={onLoad}
-      />
+      <View style={{ width, height: h }}>
+        {!err && (
+          <Image
+            key={tryKey}
+            source={{ uri: page.uri }}
+            style={StyleSheet.absoluteFill}
+            contentFit={crop ? 'cover' : 'contain'}
+            cachePolicy="memory-disk"
+            recyclingKey={page.id}
+            transition={0}
+            onLoad={onLoad}
+            onProgress={isNet ? onProgress : undefined}
+            onError={() => setErr(true)}
+          />
+        )}
+        {!err && isNet && prog === null && !settled.current && <View pointerEvents="none" style={ov.pulse} />}
+        {!err && isNet && prog !== null && prog < 1 && (
+          <View pointerEvents="none" style={ov.center}>
+            <Text style={ov.pct}>{Math.round(prog * 100)}%</Text>
+            <View style={ov.track}><View style={[ov.fill, { width: `${Math.round(prog * 100)}%` }]} /></View>
+          </View>
+        )}
+        {err && (
+          <Pressable onPress={() => { setErr(false); setProg(null); setTryKey((k) => k + 1); }} style={ov.center}>
+            <Text style={ov.errT}>Couldn’t load this page</Text>
+            <Text style={ov.errH}>Check your connection / Sync URL, then tap to retry</Text>
+          </Pressable>
+        )}
+      </View>
     </Pressable>
   );
 });
@@ -192,3 +221,13 @@ export const WebtoonReader = forwardRef<ReaderHandle, Props>(
     );
   }
 );
+
+const ov = StyleSheet.create({
+  center: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#00000055' },
+  pulse: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#ffffff08' },
+  pct: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  track: { width: 120, height: 4, borderRadius: 2, backgroundColor: '#ffffff22', overflow: 'hidden' },
+  fill: { height: 4, borderRadius: 2, backgroundColor: '#b49df9' },
+  errT: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  errH: { color: '#ffffffaa', fontSize: 11, textAlign: 'center', paddingHorizontal: 24 },
+});

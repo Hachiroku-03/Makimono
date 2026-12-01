@@ -82,10 +82,33 @@ export async function checkNow(bump: () => void): Promise<number> {
   return n;
 }
 
+async function maybeRandomPick() {
+  const s = await db.readSettings();
+  if (s.notify_enabled === '0' || s.suggest_enabled === '0') return;
+  const last = Number(s.suggest_notified_at ?? 0);
+  if (Date.now() - last < 20 * 3600 * 1000) return;          // ~once a day
+  let title = '', mangaId = '';
+  const lib = await db.getRandomLibrary();                   // offline-safe: your library first
+  if (lib) { title = lib.title; mangaId = lib.id; }
+  else if ((s.sync_url ?? '').trim()) {
+    try {
+      const { discoveryFeed } = await import('../sources/mangadex');
+      const r = await discoveryFeed('random', 1);
+      if (r[0]) { title = r[0].title; mangaId = r[0].id; }
+    } catch { /* no proxy / offline → just skip the live pick */ }
+  }
+  if (!title) return;
+  await db.writeSetting('suggest_notified_at', String(Date.now()));
+  await Notifications.scheduleNotificationAsync({
+    content: { title: 'Makimono · Pick for you', body: `Give “${title}” a shot — tap to open the app.`, data: { kind: 'pick', mangaId } },
+    trigger: null,
+  });
+}
+
 export function startNotifyWatcher(bump: () => void) {
   ensurePermission();
   checkOnce().then(() => bump());
-
+  maybeRandomPick().catch(() => {});                          // fire-and-forget, never blocks boot
   const sub = AppState.addEventListener('change', (next) => {
     if (/inactive|background/.test(appState) && next === 'active') {
       checkOnce().then(() => bump());

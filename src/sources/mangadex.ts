@@ -60,13 +60,15 @@ function mapManga(m: any) {
   const tags = (m.attributes?.tags ?? [])
     .filter((t: any) => t.attributes?.group === 'theme')
     .map((t: any) => t.attributes?.name?.en).filter(Boolean).slice(0, 6);
+  const tag_ids = (m.relationships ?? []).filter((r: any) => r.type === 'tag').map((r: any) => r.id);
+
   return {
     id: `md-${m.id}`, remote_id: m.id,
     title: m.attributes?.title?.en ?? Object.values(m.attributes?.title ?? {})[0] ?? 'Untitled',
     author: people.join(', ') || 'Unknown', cover_url,
     status: m.attributes?.status === 'ongoing' ? 'Ongoing' : m.attributes?.status === 'completed' ? 'Completed' : 'Hiatus',
     description: m.attributes?.description?.en ?? Object.values(m.attributes?.description ?? {})[0] ?? '',
-    genre: tags.join(' · '), source: 'mangadex',
+    genre: tags.join(' · '), source: 'mangadex', tag_ids,
   };
 }
 
@@ -181,4 +183,17 @@ export async function discoveryFeed(kind: 'top' | 'latest' | 'random', limit = 2
   else Object.assign(base, { 'order[createdAt]': 'desc', offset: String(Math.floor(Math.random() * 400)) });
   const data = await api('/manga', base);
   return (data.data ?? []).map(mapManga);
+}
+
+export async function relatedFromTags(tagIds: string[], excludeRemote: string, limit = 8) {
+  if (!tagIds.length) return [];
+  const data = await api('/manga', {
+    'includedTags[]': tagIds,
+    'availableTranslatedLanguage[]': ['en'],
+    'hasAvailableChapters': 'true',
+    limit: String(limit + 4),
+    'includes[]': ['cover_art', 'author', 'artist', 'tag'],
+    'order[followedCount]': 'desc',
+  });
+  return (data.data ?? []).map(mapManga).filter((x: any) => x.remote_id !== excludeRemote).slice(0, limit);
 }

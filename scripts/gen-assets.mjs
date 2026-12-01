@@ -2,22 +2,18 @@ import sharp from 'sharp';
 import { readFileSync, mkdirSync } from 'fs';
 
 mkdirSync('assets', { recursive: true });
-const icon = Buffer.from(readFileSync('assets/icon.svg'));
-const fg = Buffer.from(readFileSync('assets/foreground.svg'));
+const logo = Buffer.from(readFileSync('assets/logo.png'));
 
-const render = (svg, size) =>
-  sharp(svg, { density: 300 })
-    .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .png();
+const out = (size) => sharp(logo).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png();
 
-const jobs = [
-  [icon, 1024, 'assets/icon.png'],          // iOS/Android legacy icon
-  [icon, 48,  'assets/favicon.png'],        // web
-  [fg,   432, 'assets/adaptive-icon.png'],  // Android adaptive foreground (transparent)
-  [fg,   1024,'assets/splash-icon.png'],    // splash mark (transparent, over bg color)
-];
+// legacy launcher + web favicon + splash (full art)
+await out(1024).toFile('assets/icon.png');
+await out(48).toFile('assets/favicon.png');
+await out(1024).toFile('assets/splash-icon.png');
 
-for (const [svg, size, out] of jobs) {
-  await render(svg, size).toFile(out);
-  console.log('wrote', out);
-}
+// adaptive foreground: subject shrunk into the 66% safe zone, centered on transparent 432
+const fg = await sharp(logo).resize(300, 300, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).toBuffer();
+await sharp({ create: { width: 432, height: 432, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+  .composite([{ input: fg, gravity: 'center' }]).png().toFile('assets/adaptive-icon.png');
+
+console.log('wrote icon / favicon / splash-icon / adaptive-icon from assets/logo.png');

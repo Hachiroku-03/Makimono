@@ -6,7 +6,7 @@ import { useApp } from '../store';
 import * as db from '../db/repo';
 import * as manager from '../download/manager';
 import { select, success, warn } from '../haptics';
-import { Icon, IconBtn, Chip, Row, Cover, Snack, useAccent, useBg, dayLabel } from '../Ui';
+import { Icon, IconBtn, Chip, Row, Cover, Snack, Capybara, useAccent, useBg, dayLabel } from '../Ui';
 
 const fmtTime = (pages: number) => {
   const mins = Math.round((pages * 4) / 60);
@@ -48,8 +48,7 @@ export default function Details({ id, back, read, openManga }: any) {
   const sheetOpenRef = useRef(false); sheetOpenRef.current = sheetOpen;
   const anim = useRef(new Animated.Value(0)).current;
   const [catOpen, setCatOpen] = useState(false);
-  const [gridMode, setGridMode] = useState(false);   // in-place toggle, NOT a modal
-  const [markOpen, setMarkOpen] = useState(false);
+  const [panelMode, setPanelMode] = useState<'list' | 'grid' | 'bookmarks'>('list'); // one panel, three modes
   const [moreOpen, setMoreOpen] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
 
@@ -70,7 +69,7 @@ export default function Details({ id, back, read, openManga }: any) {
     setMarks(await db.getBookmarks(mm.id));
   };
   useEffect(() => { load(); }, [id, rev, asc]);
-  useEffect(() => { closeSheet(); setSel([]); }, [id]);
+  useEffect(() => { closeSheet(); setSel([]); setPanelMode('list'); }, [id]);
   if (!m) return <View style={{ flex: 1, backgroundColor: bg }} />;
 
   const totalPages = chs.reduce((n, c) => n + (c.page_count ?? 0), 0);
@@ -209,12 +208,18 @@ export default function Details({ id, back, read, openManga }: any) {
         <View {...pan.panHandlers}>
           <View style={s.handle} />
           <View style={s.peekRow}>
-            <Pressable style={[s.peekBtn, sheetOpen && { backgroundColor: '#00000070' }]} onPress={() => (sheetOpen ? closeSheet() : openSheet())}><Icon name="list" size={19} color={sheetOpen ? P.text : P.dim} /></Pressable>
-            <Pressable style={[s.peekBtn, gridMode && { backgroundColor: '#00000070' }]}
-              onPress={() => { setGridMode((v) => !v); if (!sheetOpenRef.current) openSheet(); }}>
-              <Icon name={gridMode ? 'grid' : 'apps-outline'} size={19} color={gridMode ? P.text : P.dim} />
+            <Pressable style={[s.peekBtn, panelMode === 'list' && { backgroundColor: '#00000070' }]}
+              onPress={() => { setPanelMode('list'); if (!sheetOpenRef.current) openSheet(); }}>
+              <Icon name="list" size={19} color={panelMode === 'list' ? P.text : P.dim} />
             </Pressable>
-            <Pressable style={[s.peekBtn, markOpen && { backgroundColor: '#00000070' }]} onPress={async () => { setMarks(await db.getBookmarks(id)); setMarkOpen(true); }}><Icon name="bookmark" size={19} color={markOpen ? P.text : P.dim} /></Pressable>
+            <Pressable style={[s.peekBtn, panelMode === 'grid' && { backgroundColor: '#00000070' }]}
+              onPress={() => { setPanelMode('grid'); if (!sheetOpenRef.current) openSheet(); }}>
+              <Icon name={panelMode === 'grid' ? 'grid' : 'apps-outline'} size={19} color={panelMode === 'grid' ? P.text : P.dim} />
+            </Pressable>
+            <Pressable style={[s.peekBtn, panelMode === 'bookmarks' && { backgroundColor: '#00000070' }]}
+              onPress={async () => { setMarks(await db.getBookmarks(id)); setPanelMode('bookmarks'); if (!sheetOpenRef.current) openSheet(); }}>
+              <Icon name="bookmark" size={19} color={panelMode === 'bookmarks' ? P.text : P.dim} />
+            </Pressable>
             <View style={{ flex: 1 }} />
             <Pressable onPress={() => next && read(next.id)} style={[s.contBtn, { backgroundColor: a }]}><Text style={[s.contT, { color: P.ink }]}>{readCount ? 'Continue' : 'Start'}</Text></Pressable>
             <Pressable onPress={() => (sheetOpen ? closeSheet() : openSheet())} style={[s.chevBtn, { backgroundColor: a }]}><Icon name={sheetOpen ? 'chevron-up' : 'chevron-down'} size={16} color={P.ink} /></Pressable>
@@ -223,11 +228,46 @@ export default function Details({ id, back, read, openManga }: any) {
         <Animated.View style={{ height: sheetH, overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ paddingTop: 6, paddingBottom: 20 }}>
             <View style={[s.sheetHead, { borderBottomColor: P.hair }]}>
-              <Text style={s.chTitle}>{sel.length ? `${sel.length} selected` : `${chs.length} chapters`}</Text>
-              <IconBtn name="swap-vertical" active={!asc} onPress={() => setAsc(!asc)} />
+              <Text style={s.chTitle}>
+                {panelMode === 'bookmarks' ? `Bookmarks · ${marks.length}` : sel.length ? `${sel.length} selected` : `${chs.length} chapters`}
+              </Text>
+              {panelMode !== 'bookmarks' && <IconBtn name="swap-vertical" active={!asc} onPress={() => setAsc(!asc)} />}
             </View>
-            {selBar}
-            {gridMode ? (
+            {panelMode !== 'bookmarks' && selBar}
+            {panelMode === 'bookmarks' ? (
+              marks.length === 0 ? (
+                <View style={s.bmEmpty}>
+                  <Capybara size={64} />
+                  <Text style={s.bmEmptyT}>No bookmarks yet</Text>
+                  <Text style={s.bmEmptyH}>Long-press any page while reading to drop a marker here, then jump back to it anytime.</Text>
+                </View>
+              ) : (
+                <View style={{ gap: 8, paddingTop: 4 }}>
+                  {marks.map((b) => (
+                    <View key={b.id} style={[s.bmCard, { backgroundColor: P.surface, borderColor: P.hair }]}>
+                      <Pressable style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                        onPress={() => { closeSheet(); read(b.chapter_id); }}>
+                        <View style={[s.bmNum, { backgroundColor: a + '22' }]}>
+                          <Text style={[s.bmNumT, { color: a }]} numberOfLines={1}>{b.chapter_number ?? '#'}</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.bmTitle} numberOfLines={1}>{b.chapter_title}</Text>
+                          <Text style={s.bmPage}>Page {b.page_index + 1}</Text>
+                        </View>
+                        <Icon name="chevron-forward" size={16} color={P.faint} />
+                      </Pressable>
+                      <Pressable hitSlop={10} onPress={async () => {
+                        await db.removeBookmark(b.id);
+                        setMarks((p) => p.filter((x) => x.id !== b.id));
+                        warn();
+                      }}>
+                        <Icon name="close-circle-outline" size={20} color={P.faint} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )
+            ) : panelMode === 'grid' ? (
               <View style={{ gap: 8, paddingTop: 8 }}>
                 {gridRows.map((row, ri) => (
                   <View key={ri} style={{ flexDirection: 'row', gap: 8 }}>
@@ -237,7 +277,13 @@ export default function Details({ id, back, read, openManga }: any) {
                 ))}
               </View>
             ) : chs.map(chapterRow)}
-            <Text style={s.hint}>{gridMode ? 'Tap a tile to read · long-press to select.' : 'Long-press a chapter to select several for download or delete.'}</Text>
+            <Text style={s.hint}>
+              {panelMode === 'bookmarks'
+                ? 'Tap a marker to jump straight to that page.'
+                : panelMode === 'grid'
+                  ? 'Tap a tile to read · long-press to select.'
+                  : 'Long-press a chapter to select several for download or delete.'}
+            </Text>
           </ScrollView>
         </Animated.View>
       </View>
@@ -246,13 +292,6 @@ export default function Details({ id, back, read, openManga }: any) {
         {CATEGORIES.map((c) => (
           <Row key={c} label={c} icon="folder-outline" onPress={async () => { await db.setLibrary(id, true, c); setCatOpen(false); bump(); success(); await load(); toast(`Moved to ${c}`); }}
             right={m.category === c ? <Icon name="checkmark" size={18} color={a} /> : null} />
-        ))}
-      </BottomSheet>
-
-      <BottomSheet open={markOpen} onClose={() => setMarkOpen(false)} title="Bookmarks">
-        {marks.length === 0 && <Text style={s.meta}>No bookmarks in this manga yet.</Text>}
-        {marks.map((b) => (
-          <Row key={b.id} icon="bookmark" label={b.chapter_title} hint={`Page ${b.page_index + 1}`} onPress={() => { setMarkOpen(false); read(b.chapter_id); }} />
         ))}
       </BottomSheet>
 
@@ -303,4 +342,12 @@ const s = StyleSheet.create({
   selBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1 },
   selBtnT: { fontSize: 12.5, fontWeight: '800' },
   hint: { color: P.faint, fontSize: 11.5, marginTop: 10 },
+  bmEmpty: { alignItems: 'center', paddingVertical: 28, gap: 10 },
+  bmEmptyT: { color: P.text, fontSize: 15, fontWeight: '800' },
+  bmEmptyH: { color: P.faint, fontSize: 12.5, textAlign: 'center', lineHeight: 18, paddingHorizontal: 8 },
+  bmCard: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, borderWidth: 1 },
+  bmNum: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  bmNumT: { fontSize: 13, fontWeight: '900' },
+  bmTitle: { color: P.text, fontSize: 13.5, fontWeight: '700' },
+  bmPage: { color: P.faint, fontSize: 11.5, marginTop: 2 },
 });

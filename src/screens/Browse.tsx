@@ -17,6 +17,8 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
   const bg = useBg();
   const { width } = useWindowDimensions();
   const rev = useApp((s) => s.rev);
+  const toast = useApp((s) => s.toast);
+  const bump = useApp((s) => s.bump);
 
   const [searching, setSearching] = useState(false);
   const [q, setQ] = useState('');
@@ -30,6 +32,7 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
   const [srcRows, setSrcRows] = useState<any[]>([]);
   const [srcQ, setSrcQ] = useState('');
   const [tab, setTab] = useState<'popular' | 'latest'>('popular');
+  
 
   useEffect(() => {
     (async () => {
@@ -60,6 +63,16 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
   const submit = (query: string) => {
     setQ(query);
     db.addSearch(query).then(() => db.getSearchHistory().then(setHistory));
+  };
+
+    const openSuggestion = async (mm: any) => {
+    try {
+      const exists = await db.getManga(mm.id);          // null when it's a live-only title
+      if (!exists) { await db.importMangaDexManga(mm); bump(); }  // pulls chapters via your proxy
+      open(mm.id);
+    } catch (e: any) {
+      toast(e?.message ?? 'Could not open this title'); // e.g. "set your backend URL" if Sync is empty
+    }
   };
 
   const cw = (width - 32 - 20) / 3;
@@ -214,7 +227,7 @@ export default function Browse({ open, openPage }: { open: (id: string) => void;
               <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}
                 onMomentumScrollEnd={(e) => setSugIdx(Math.round(e.nativeEvent.contentOffset.x / Math.max(1, width - 32)))}>
                 {suggest.map((mm) => (
-                  <Pressable key={mm.id} onPress={() => open(mm.id)} style={{ width: width - 32 }}>
+                  <Pressable key={mm.id} onPress={() => openSuggestion(mm)} style={{ width: width - 32 }}>
                     <View style={[s.sugCard, { backgroundColor: P.surface, borderColor: P.hair }]}>
                       <Cover uri={proxyUrl(mm.cover_url)} w={56} h={56} radius={12} label={mm.title} />
                       <View style={{ flex: 1 }}>

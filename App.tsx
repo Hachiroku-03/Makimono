@@ -67,20 +67,16 @@ function Root() {
   const navAnim = useRef(new Animated.Value(1)).current;
   const tabAnim = useRef(new Animated.Value(1)).current;
 
-  useEffect(() => {
-    (async () => {
-      try {
-        await db.pruneMock();
-        await boot();
-
-        const settings = await db.readSettings();
-        setProxyOrigin(settings.sync_url ?? '');
-        await initDownloads();
-      } catch (e: any) {
-        setErr(e?.message ?? String(e));
-      }
-    })();
-  }, [boot]);
+useEffect(() => {
+  (async () => {
+    try {
+      const s = await db.readSettings();      // read BEFORE anything renders
+      setProxyOrigin(s.sync_url ?? '');
+      await db.pruneMock();
+      await boot();
+    } catch (e: any) { setErr(e?.message ?? String(e)); }
+  })();
+}, [boot]);
   
 
   useEffect(() => startNotifyWatcher(bump), [bump]);

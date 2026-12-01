@@ -24,11 +24,17 @@ async function api(path: string, params?: Params): Promise<any> {
   let res: Response;
   try {
     res = await fetch(`${json}${path}${qs(params)}`, proxied ? {} : { headers: { 'User-Agent': UA, Accept: 'application/json' } });
-  } catch (e: any) {
-    throw new Error(proxied
-      ? 'Cannot reach your sync backend. Start it (python -m uvicorn main:app --host 0.0.0.0 --port 8000) and confirm the URL in More → Sync.'
-      : `MangaDex unreachable — ${e?.message ?? 'network error'}. Set a backend URL in More → Sync to route around CORS/CDN blocks.`);
-  }
+} catch (e: any) {
+  const msg = String(e?.message ?? e ?? '');
+  const tls = /ssl|handshake|certificate|cert_path|pkix|tls/i.test(msg);
+  throw new Error(
+    proxied
+      ? 'Cannot reach your sync backend. Is it running, and is the URL correct in More → Sync?'
+      : tls
+        ? 'Your phone cannot reach MangaDex directly (TLS/CDN block). Set your backend URL in More → Sync and tap “Test & use” — the app will route through it.'
+        : `Network error reaching MangaDex: ${msg}. Set a backend URL in More → Sync to route around CORS/CDN blocks.`
+  );
+}
   const text = await res.text();
   let data: any = null;
   try { data = JSON.parse(text); } catch { /* non-JSON */ }

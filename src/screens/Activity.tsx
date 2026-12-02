@@ -215,7 +215,15 @@ export function History({ open, resume }: any) {
         <Animated.View style={[st.fab, { width: fabW, backgroundColor: a, bottom: 84 + insets.bottom }]}>
           <Pressable style={st.fabInner} onPress={() => resume(cont.chapter_id)}>
             <Icon name="book" size={19} color={P.ink} />
-            <Animated.Text style={[st.fabT, { opacity: fabLabel }]}>Continue</Animated.Text>
+            {/* width + leading gap collapse to 0 with the fade, so the icon is the only thing in
+                flow when collapsed and therefore centers perfectly (opacity:0 alone wouldn't). */}
+            <Animated.View style={[st.fabLabel, {
+              width: fabLabel.interpolate({ inputRange: [0, 1], outputRange: [0, 88] }),
+              marginLeft: fabLabel.interpolate({ inputRange: [0, 1], outputRange: [0, 8] }),
+              opacity: fabLabel,
+            }]}>
+              <Text style={st.fabT}>Continue</Text>
+            </Animated.View>
           </Pressable>
         </Animated.View>
       )}
@@ -237,6 +245,7 @@ const st = StyleSheet.create({
   time: { color: P.faint, fontSize: 11, marginTop: 3 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   fab: { position: 'absolute', right: 16, height: 52, borderRadius: 16, overflow: 'hidden', elevation: 6, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
-  fabInner: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 14 },
+  fabInner: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  fabLabel: { overflow: 'hidden' },
   fabT: { color: P.ink, fontSize: 14, fontWeight: '900' },
 });

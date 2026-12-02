@@ -1,10 +1,15 @@
 import { Platform } from 'react-native';
 import * as FSL from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
 import * as db from '../db/repo';
 import { proxyUrl } from '../sources/proxy';
 
 const FS = FSL as any; // legacy typings disagree with the real 2-arg signatures
+
+// Expo Go can't honor the notifications config plugin; make the shade row inert there instead of
+// letting a native call throw and crash the import chain (App.tsx imports this at boot).
+const NOTIFY_OK = Platform.OS !== 'web' && (Constants as any).appOwnership !== 'expo';
 
 export type DlState = 'queued' | 'running' | 'paused' | 'done' | 'error';
 export type Task = {
@@ -37,7 +42,7 @@ const CHANNEL_NAME = 'Downloads';
 
 let channelDone = false;
 async function ensureChannelSafe() {
-  if (Platform.OS !== 'android' || channelDone) return;
+  if (!NOTIFY_OK || Platform.OS !== 'android' || channelDone) return;
   const A = (Notifications as any).AndroidImportance;
   const imp = A?.MIN ?? A?.LOW;                 // never hand undefined to native
   const opts: any = { name: CHANNEL_NAME, vibrationPattern: [0, 0], lightColor: '#b49df9' };
@@ -59,7 +64,8 @@ export async function initDownloads() {
     if (r.state === 'done') continue;
     const m = await db.getChapter(r.chapter_id).catch(() => null);
     if (!m) { await db.removeDownloadTask(r.chapter_id); continue; }
-    queue.push(mkTask(m, r.state === 'running' ? 'paused' : (r.state as DlState), r.bytes_done, r.bytes_total));
+    const st: DlState = r.state === 'running' ? 'paused' : r.state === 'error' ? 'queued' : (r.state as DlState);
+    queue.push(mkTask(m, st, r.bytes_done, r.bytes_total));
   }
   emit(); pump();
 }
@@ -158,9 +164,24 @@ export function resumeAll() {
   emit(); pump();
 }
 
+export function retryErrors() {
+  db.listDownloadTasks().then((rows) => {
+    for (const r of rows) {
+      if (r.state !== 'error') continue;
+      if ([...active, ...queue].some((t) => t.chapterId === r.chapter_id)) continue;
+      db.getChapter(r.chapter_id).then((m) => {
+        if (!m) return;
+        queue.push(mkTask(m, 'queued'));
+        db.dlUpsert(r.chapter_id, 'queued', 0, 0);
+        emit(); pump();
+      });
+    }
+  });
+}
+
 
 function syncNotif() {
-  if (Platform.OS !== 'android') return;
+  if (!NOTIFY_OK || Platform.OS !== 'android') return;
   // only ever show the actively-running / paused / failed chapter; ignore pure-queue items so a
   // not-yet-started download doesn't throw a transient pop — it pops once, when it truly begins.
   const cur =

@@ -21,18 +21,24 @@ const DEFAULTS: Settings = {
 
 type Snack = { id: number; msg: string; undo?: () => void } | null;
 
+// Where a tapped notification wants to land. Transient — never persisted, cleared after use.
+type NotifRoute = { kind: 'downloads' } | { kind: 'details'; id: string } | null;
+
 type AppStore = {
   ready: boolean; rev: number; settings: Settings; snack: Snack; hideNav: boolean;
+  notifRoute: NotifRoute;
   boot: () => Promise<void>;
   bump: () => void;
   set: <K extends keyof Settings>(k: K, v: Settings[K]) => void;
   setHideNav: (v: boolean) => void;
   toast: (msg: string, undo?: () => void) => void;
   dismiss: () => void;
+  setNotifRoute: (r: NotifRoute) => void;
 };
 
 export const useApp = create<AppStore>((set, get) => ({
   ready: false, rev: 0, settings: DEFAULTS, snack: null, hideNav: false,
+  notifRoute: null,
   boot: async () => {
     const raw = await readSettings();
     const s: any = { ...DEFAULTS };
@@ -56,4 +62,5 @@ export const useApp = create<AppStore>((set, get) => ({
     setTimeout(() => { if (get().snack?.id === id) set({ snack: null }); }, 5000);
   },
   dismiss: () => set({ snack: null }),
+  setNotifRoute: (r) => set({ notifRoute: r }),
 }));

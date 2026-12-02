@@ -285,7 +285,7 @@ export async function getUpdates() {
 export async function getHistory() {
   const db = await getDb();
   const rows = await db.getAllAsync<any>(`
-    SELECT p.updated_at,p.page_index,p.completed,c.id AS chapter_id,c.title,c.number,c.page_count,
+    SELECT p.updated_at,p.page_index,p.completed,c.id AS chapter_id,c.title,c.number,c.page_count,c.downloaded,
            m.id AS manga_id,m.title AS manga_title,m.cover_url
     FROM progress p JOIN chapter c ON c.id=p.chapter_id JOIN manga m ON m.id=c.manga_id
     ORDER BY p.updated_at DESC LIMIT 100`);

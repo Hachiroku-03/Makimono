@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, BackHandler, Animated } from 'react-native';
+import { View, Text, Pressable, StyleSheet, BackHandler, Animated, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as NavigationBar from 'expo-navigation-bar';
+import * as Network from 'expo-network';
 import { P } from './src/theme';
 import { useApp } from './src/store';
 import * as db from './src/db/repo';
+import * as manager from './src/download/manager';
 import { Icon, Screen, Loading, Capybara, useAccent, useBg } from './src/Ui';
 import Library from './src/screens/Library';
 import { Updates, History } from './src/screens/Activity';
@@ -57,6 +59,8 @@ function Root() {
   const bump = useApp((s) => s.bump);
   const navLabels = useApp((s) => s.settings.navLabels);
   const hideNav = useApp((s) => s.hideNav);
+  const notifRoute = useApp((s) => s.notifRoute);
+  const setNotifRoute = useApp((s) => s.setNotifRoute);
 
   const [tab, setTab] = useState<Tab>('library');
   const [stack, setStack] = useState<Route[]>([]);
@@ -67,19 +71,63 @@ function Root() {
   const navAnim = useRef(new Animated.Value(1)).current;
   const tabAnim = useRef(new Animated.Value(1)).current;
 
-useEffect(() => {
-  (async () => {
-    try {
-      const s = await db.readSettings();      // read BEFORE anything renders
-      setProxyOrigin(s.sync_url ?? '');
-      await db.pruneMock();
-      await boot();
-      await initDownloads();                  // restore queue + start pumping
-    } catch (e: any) { setErr(e?.message ?? String(e)); }
-  })();
-}, [boot]);
+  useEffect(() => {
+    (async () => {
+      try {
+        const s = await db.readSettings();      // read BEFORE anything renders
+        setProxyOrigin(s.sync_url ?? '');
+        await db.pruneMock();
+        await boot();
+        await initDownloads();                  // restore queue + start pumping
+      } catch (e: any) { setErr(e?.message ?? String(e)); }
+    })();
+  }, [boot]);
 
   useEffect(() => startNotifyWatcher(bump), [bump]);
+
+  // notification tap → navigate. Gated on `ready` so a cold-start tap can't call the DB before
+  // boot() opened it (that race was the reload/crash). Wrapped end-to-end so nothing throws
+  // unhandled; consumed once via setNotifRoute(null).
+  useEffect(() => {
+    if (!ready || !notifRoute) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (notifRoute.kind === 'downloads') {
+          setStack((st) => [...st, { k: 'downloads' }]);
+        } else {
+          const id = notifRoute.id;
+          const exists = await db.getManga(id);
+          if (cancelled) return;
+          if (exists) {
+            setStack((st) => [...st, { k: 'details', id }]);
+          } else {
+            try {
+              const { getMangaDetails } = await import('./src/sources/mangadex');
+              const live = await getMangaDetails(id);          // needs proxy/online
+              await db.importMangaDexManga(live); bump();
+              if (!cancelled) setStack((st) => [...st, { k: 'details', id }]);
+            } catch {
+              if (!cancelled) useApp.getState().toast('Reconnect to open this pick — it isn’t imported yet.');
+            }
+          }
+        }
+      } catch {
+        if (!cancelled) useApp.getState().toast('Could not open from notification');
+      } finally {
+        if (!cancelled) setNotifRoute(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [ready, notifRoute]);
+
+  // back online / back to foreground → re-queue any failed downloads (self-heal the silent error state)
+  useEffect(() => {
+    const retry = () => manager.retryErrors();
+    const net = Network.addNetworkStateListener((s) => { if (s.isConnected) retry(); });
+    const app = AppState.addEventListener('change', (n) => { if (n === 'active') retry(); });
+    return () => { net.remove(); app.remove(); };
+  }, []);
 
   useEffect(() => {
     Animated.timing(navAnim, {
